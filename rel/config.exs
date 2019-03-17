@@ -32,6 +32,10 @@ environment :dev do
   set dev_mode: true
   set include_erts: false
   set cookie: :"***REMOVED***"
+  set commands: [
+    start_cdb_cluster: "rel/commands/start_cdb_cluster",
+    shutdown_cdb_cluster: "rel/commands/shutdown_cdb_cluster"
+  ]
 end
 
 environment :prod do
