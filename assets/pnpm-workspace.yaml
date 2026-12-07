@@ -6,3 +6,14 @@ packages:
 # pnpm's default supply-chain check. Allowing it knowingly since it's the
 # LiveView team's own dependency choice.
 blockExoticSubdeps: false
+
+minimumReleaseAgeExclude:
+  - syncpack-darwin-arm64@15.5.0
+  - syncpack-darwin-x64@15.5.0
+  - syncpack-linux-arm64-musl@15.5.0
+  - syncpack-linux-arm64@15.5.0
+  - syncpack-linux-x64-musl@15.5.0
+  - syncpack-linux-x64@15.5.0
+  - syncpack-windows-arm64@15.5.0
+  - syncpack-windows-x64@15.5.0
+  - syncpack@15.5.0
