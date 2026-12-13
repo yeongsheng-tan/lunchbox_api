@@ -2,8 +2,8 @@
   "lockfile_version": "1",
   "packages": {
     "beam29Packages.elixir_1_20@1.20.5": {
-      "last_modified": "2026-11-28T20:25:06Z",
-      "resolved": "github:NixOS/nixpkgs/9de57ddbd4f8f6001f08020a2db0187e2e499888#beam29Packages.elixir_1_20",
+      "last_modified": "2026-12-11T21:24:11Z",
+      "resolved": "github:NixOS/nixpkgs/5845f98838c97f955775009bea141c8e442b692c#beam29Packages.elixir_1_20",
       "source": "devbox-search",
       "version": "1.20.5",
       "systems": {
@@ -11,69 +11,69 @@
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/m28j5zvv8q22zd1pr9dkca7zs5y21mm1-elixir-1.20.5",
+              "path": "/nix/store/rhm6zn1xqc6dxij48x43r3vawvny76jn-elixir-1.20.5",
               "default": true
             }
           ],
-          "store_path": "/nix/store/m28j5zvv8q22zd1pr9dkca7zs5y21mm1-elixir-1.20.5"
+          "store_path": "/nix/store/rhm6zn1xqc6dxij48x43r3vawvny76jn-elixir-1.20.5"
         },
         "aarch64-linux": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/xw8m8gbd7bwzharm1d22xsdd3g2g6vyh-elixir-1.20.5",
+              "path": "/nix/store/mkb3016d437dwgnbpwdixk2q4k8vaaqm-elixir-1.20.5",
               "default": true
             }
           ],
-          "store_path": "/nix/store/xw8m8gbd7bwzharm1d22xsdd3g2g6vyh-elixir-1.20.5"
+          "store_path": "/nix/store/mkb3016d437dwgnbpwdixk2q4k8vaaqm-elixir-1.20.5"
         },
         "x86_64-linux": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/aqfvjv2vns5mci8yl2gm1r1gh847c6gx-elixir-1.20.5",
+              "path": "/nix/store/bxfj2mmmfb9hhl51arqj6icgasy7np13-elixir-1.20.5",
               "default": true
             }
           ],
-          "store_path": "/nix/store/aqfvjv2vns5mci8yl2gm1r1gh847c6gx-elixir-1.20.5"
+          "store_path": "/nix/store/bxfj2mmmfb9hhl51arqj6icgasy7np13-elixir-1.20.5"
         }
       }
     },
     "corepack@latest": {
-      "last_modified": "2026-11-28T20:25:06Z",
-      "resolved": "github:NixOS/nixpkgs/9de57ddbd4f8f6001f08020a2db0187e2e499888#corepack",
+      "last_modified": "2026-12-11T21:24:11Z",
+      "resolved": "github:NixOS/nixpkgs/5845f98838c97f955775009bea141c8e442b692c#corepack",
       "source": "devbox-search",
-      "version": "0.36.0",
+      "version": "0.37.0",
       "systems": {
         "aarch64-darwin": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/dcy2n3ldiinid1w2628f2mbnhn5r95wl-corepack-0.36.0",
+              "path": "/nix/store/f655b5p8d54h751b8qpn7vrqdmhdnyb8-corepack-0.37.0",
               "default": true
             }
           ],
-          "store_path": "/nix/store/dcy2n3ldiinid1w2628f2mbnhn5r95wl-corepack-0.36.0"
+          "store_path": "/nix/store/f655b5p8d54h751b8qpn7vrqdmhdnyb8-corepack-0.37.0"
         },
         "aarch64-linux": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/xdhgw45kh3awvn0szlrnycw6c4h2zn5k-corepack-0.36.0",
+              "path": "/nix/store/pvbg5h6cypwq6f0qi62a8dcfmh3fs2jy-corepack-0.37.0",
               "default": true
             }
           ],
-          "store_path": "/nix/store/xdhgw45kh3awvn0szlrnycw6c4h2zn5k-corepack-0.36.0"
+          "store_path": "/nix/store/pvbg5h6cypwq6f0qi62a8dcfmh3fs2jy-corepack-0.37.0"
         },
         "x86_64-linux": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/msazl9nrh3lijjiphgxhkyrqic6vnlh1-corepack-0.36.0",
+              "path": "/nix/store/k90vmk1s296zlq7pg6bd3y75bs9hp54m-corepack-0.37.0",
               "default": true
             }
           ],
-          "store_path": "/nix/store/msazl9nrh3lijjiphgxhkyrqic6vnlh1-corepack-0.36.0"
+          "store_path": "/nix/store/k90vmk1s296zlq7pg6bd3y75bs9hp54m-corepack-0.37.0"
         }
       }
     },
@@ -142,8 +142,8 @@
       }
     },
     "github:NixOS/nixpkgs/nixpkgs-unstable": {
-      "last_modified": "2026-12-01T11:01:33Z",
-      "resolved": "github:NixOS/nixpkgs/0239e8531fa85b5e6c75eb4bac462c20a9aae230?lastModified=1796122893"
+      "last_modified": "2026-12-11T21:24:11Z",
+      "resolved": "github:NixOS/nixpkgs/5845f98838c97f955775009bea141c8e442b692c?lastModified=1797024251"
     },
     "glibcLocales@latest": {
       "last_modified": "2026-11-28T20:25:06Z",
