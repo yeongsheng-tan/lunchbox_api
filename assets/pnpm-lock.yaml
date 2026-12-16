@@ -191,6 +191,9 @@ importers:
       phoenix_html:
         specifier: file:../deps/phoenix_html
         version: file:../deps/phoenix_html
+      phoenix_live_view:
+        specifier: 1.2.18
+        version: 1.2.18
       topbar:
         specifier: ^3.0.1
         version: 3.0.1
@@ -198,9 +201,6 @@ importers:
       js-yaml:
         specifier: ^5.6.0
         version: 5.6.0
-      phoenix_live_view:
-        specifier: 1.2.16
-        version: 1.2.16
       syncpack:
         specifier: ^15.5.0
         version: 15.5.0
@@ -220,8 +220,8 @@ packages:
   phoenix_html@file:../deps/phoenix_html:
     resolution: {directory: ../deps/phoenix_html, type: directory}
 
-  phoenix_live_view@1.2.16:
-    resolution: {integrity: sha512-EwHFvUpQ9c2Q8XfuvTBdQFST86DCXlZvV4wtOkRyIO86zrSZmj58mFZDyLZCG9G+hSeVU19FloyKG7cicpYA3w==}
+  phoenix_live_view@1.2.18:
+    resolution: {integrity: sha512-22BeFFEOZLZFWb2Hg42RVbqXy2DFMRqL0UeRriFSlO8opVncOQ53ko2hqitHObQZEhT+GHOZ5597PzHTm8CrKg==}
 
   syncpack-darwin-arm64@15.5.0:
     resolution: {integrity: sha512-HIOoruMM93lrCxQZaSrpGmWabdGaOzc85/FwzpRl9JgfWlYFiHFTguguJSsLijhyFW44vPOrRddO83TcS7mX8w==}
@@ -283,7 +283,7 @@ snapshots:
 
   phoenix_html@file:../deps/phoenix_html: {}
 
-  phoenix_live_view@1.2.16: {}
+  phoenix_live_view@1.2.18: {}
 
   syncpack-darwin-arm64@15.5.0:
     optional: true
