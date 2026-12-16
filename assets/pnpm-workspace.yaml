@@ -17,3 +17,4 @@ minimumReleaseAgeExclude:
   - syncpack-windows-arm64@15.5.0
   - syncpack-windows-x64@15.5.0
   - syncpack@15.5.0
+  - phoenix_live_view@1.2.18
