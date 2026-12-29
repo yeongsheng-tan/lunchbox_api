@@ -148,18 +148,16 @@
   > }
   > ```
 
-  * Add your ssh key to gigalixir for ssh command access
-  ```
-  gigalixir add_ssh_key "$(cat ~/.ssh/id_rsa.pub)"
-  ```
+  * Add your ssh key to gigalixir for ssh command access (needed by `ps:migrate`). Only possible in the [console](https://console.gigalixir.com): paste the contents of `~/.ssh/id_ed25519.pub`
   * Git commit and deploy to Gigalixir (assuming you've signed up to gigalixir and created an app instance along with your PostgreSQL free-tier DB):
   ```
-  git push gigalixir master
+  git push gigalixir main
   ```
   * Run ecto migrations in Gigalixir (ensure you've a valid account and used the Gigalixir-CLI to perform login):
   ```
   gigalixir ps:migrate
   ```
+  * Problems with the database certificate, mail, SSH keys or the CLI, registering the first user, and smoke tests: see the [production runbook](docs/production.md).
   * Test your app using [HTTPie](https://httpie.io/cli):
     * `GET`
     ```

@@ -8,20 +8,65 @@ Foods live in the API (`/api/v1/foods`) and are private to the signed-in user. X
 
 Needs Zig 0.17.0, Java 17, Android NDK 27.2.12479018, Xcode 26+ (`mix mob.doctor` checks).
 
-```bash
-# repo root: start the API
-devbox services up -b && mix ecto.migrate && mix phx.server
+### Test against the local API
 
-# mobile/lunchquest, with a simulator and/or emulator running
-mix deps.get && mix mob.install && mix mob.doctor
-mix mob.deploy --native --all-devices   # first time
-mix mob.deploy --all-devices            # after Elixir changes
-mix test
-```
+1. Start the API, in the repo root:
+   ```bash
+   devbox services up -b && mix ecto.migrate && mix phx.server
+   ```
+2. Start a simulator, an emulator or both:
+   ```bash
+   xcrun simctl list devices available            # pick an iPhone
+   xcrun simctl boot "iPhone 17"
+   open /Applications/Xcode.app/Contents/Applications/DeviceHub.app     # its window, from Xcode 27. Before that: open -a Simulator
 
-Sign-up and password reset codes arrive by email. In dev, read them at <http://localhost:4000/dev/mailbox> (`BASIC_AUTH_USERNAME` / `BASIC_AUTH_PASSWORD`).
+   $ANDROID_HOME/emulator/emulator -list-avds
+   $ANDROID_HOME/emulator/emulator -avd Pixel_9_Pro_API_35 &
+   ```
+3. Build and start the app, in `mobile/lunchquest`:
+   ```bash
+   mix deps.get && mix mob.install && mix mob.doctor   # first time
+   mix mob.deploy --native --all-devices               # first time, and after changing plugins or native code
+   mix mob.deploy --all-devices                        # after Elixir changes
+   ```
+4. Sign up in the app. No mail is sent in dev: read the code at <http://localhost:4000/dev/mailbox> (`BASIC_AUTH_USERNAME` / `BASIC_AUTH_PASSWORD`).
+
+`mix test` runs the app's tests without a device.
 
 In the repo's devbox shell, first run `unset DEVELOPER_DIR SDKROOT` and `export PATH=/usr/bin:$PATH`, or the iOS build picks up Nix's `xcrun`.
+
+### Test against production
+
+Same as above without step 1, but build with the production address:
+
+```bash
+LUNCHBOX_API_URL=https://yellow-grubby-xenopus.gigalixirapp.com mix mob.deploy --all-devices
+```
+
+Then check, in the app:
+
+1. A made-up login shows "Wrong email or password." "Can't reach the lunchbox server." means no connection.
+2. Sign in, or sign up with a code that really arrives by email.
+3. Pack a food and eat it.
+4. Close and reopen the app: you are still signed in.
+5. Sign out, then try **Forgot password?**
+
+To be sure the app used production, look for its requests there:
+
+```bash
+/opt/homebrew/bin/gigalixir logs -a yellow-grubby-xenopus -t -n 100 | grep -E 'POST|GET|DELETE'
+```
+
+- **These are real accounts.** "Delete account" deletes yours in production.
+- The address is fixed when you build. The next `mix mob.deploy` without `LUNCHBOX_API_URL` points the app back at your local API, and you have to sign in again.
+- This is a development build for simulators, not one for the App Store or Play Store.
+
+Stop everything:
+
+```bash
+xcrun simctl shutdown "iPhone 17"
+$ANDROID_HOME/platform-tools/adb emu kill
+```
 
 ## Configuration (read at build time)
 
