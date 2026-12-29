@@ -20,4 +20,6 @@ config :lunchbox_api, LunchboxApi.Repo,
   password: "postgres",
   database: "lunchbox_api_test#{System.get_env("MIX_TEST_PARTITION")}",
   hostname: "localhost",
-  pool: Ecto.Adapters.SQL.Sandbox
+  pool: Ecto.Adapters.SQL.Sandbox,
+  # The lock needs a second connection, but a sandboxed test (release_test.exs) has only one
+  migration_lock: false

@@ -26,13 +26,15 @@ defmodule LunchboxApi.Accounts do
 
   @doc "Creates an unverified user and emails them a code for `verify_email/3`."
   def register_user(attrs) do
-    if LoginLimiter.allow?(:sign_ups, @max_sign_ups) do
-      with {:ok, user} <- LoginLimiter.hashing(fn -> insert_user(attrs) end) do
-        send_code(user.email, "verify")
-        {:ok, user}
-      end
-    else
-      {:error, :too_many_requests}
+    if LoginLimiter.allow?(:sign_ups, @max_sign_ups),
+      do: create_user(attrs),
+      else: {:error, :too_many_requests}
+  end
+
+  defp create_user(attrs) do
+    with {:ok, user} <- LoginLimiter.hashing(fn -> insert_user(attrs) end) do
+      send_code(user.email, "verify")
+      {:ok, user}
     end
   end
 
@@ -143,23 +145,23 @@ defmodule LunchboxApi.Accounts do
               is_binary(code) and byte_size(code) <= 64 do
     email = User.normalize_email(email)
 
-    if LoginLimiter.allow?({:code, email}) do
-      # Rolls back, keeping the code, when the password is refused.
-      Repo.transaction(fn ->
-        with {:ok, user} <- take_code(context, email, code),
-             {:ok, user} <- LoginLimiter.hashing(fn -> verify(context, user, password) end) do
-          Repo.delete_all(from t in UserToken, where: t.user_id == ^user.id)
-          user
-        else
-          {:error, reason} -> Repo.rollback(reason)
-        end
-      end)
-    else
-      {:error, :too_many_requests}
-    end
+    if LoginLimiter.allow?({:code, email}),
+      do: Repo.transaction(fn -> redeem_code(context, email, code, password) end),
+      else: {:error, :too_many_requests}
   end
 
   defp use_code(_context, _email, _code, _password), do: {:error, :invalid_code}
+
+  # Rolls back, keeping the code, when the password is refused.
+  defp redeem_code(context, email, code, password) do
+    with {:ok, user} <- take_code(context, email, code),
+         {:ok, user} <- LoginLimiter.hashing(fn -> verify(context, user, password) end) do
+      Repo.delete_all(from t in UserToken, where: t.user_id == ^user.id)
+      user
+    else
+      {:error, reason} -> Repo.rollback(reason)
+    end
+  end
 
   # Deleting is what claims the code, so two requests can't both use it.
   defp take_code(context, email, code) do

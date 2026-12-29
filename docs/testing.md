@@ -36,8 +36,10 @@ mix test --cover                                                        # with c
 
 - `mix test` creates and migrates the `lunchbox_api_test` database by itself. Your dev data isn't touched.
 - No mail is sent: tests catch it in memory.
+- Changed `BASIC_AUTH_*`? Run `MIX_ENV=test mix compile --force` first: they are read when compiling.
 - `prod_config_test.exs` checks the production database certificate and mail settings, without connecting.
-- `--cover` ends with "threshold not met": Elixir expects 90% by default, and we are at 76% (2026-12-29). The tests themselves passed if it says so above that.
+- `release_test.exs` really rolls back and reruns the account migrations, inside a transaction, so nothing stays changed.
+- `--cover` fails below 90%, Elixir's default. We are at 92% (2026-12-29), so new code needs tests. `mix.exs` excludes what can't be measured: compile-time macros, generated `Inspect` code and the test helpers.
 
 ## 3. Mobile app tests
 
@@ -69,7 +71,7 @@ mix credo explain lib/lunchquest/api.ex:42  # why is this line reported?
 
 - Exit code 0 means nothing found.
 - The app also uses the ExSlop checks and must stay at "found no issues". Its rules are in `.credo.exs`.
-- The API has 2 known findings (2026-12-29): `register_user` and `use_code` in `accounts.ex` are nested too deep. Anything else is new.
+- The API must stay at "found no issues" too.
 
 ## 5. Everything without a device
 
@@ -80,12 +82,13 @@ From the repo root, with Postgres running. It stops at the first failure:
   set -e
   mix format --check-formatted
   MIX_ENV=test mix compile --warnings-as-errors
-  mix test
+  mix test --cover
   mix hex.audit
   cd mobile/lunchquest
   mix format --check-formatted
   mix test
   mix credo --strict
+  mix credo suggest --working-dir ../..
   mix hex.audit
 ) && echo "ALL GOOD"
 ```

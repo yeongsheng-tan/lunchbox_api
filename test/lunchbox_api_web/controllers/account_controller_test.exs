@@ -149,6 +149,42 @@ defmodule LunchboxApiWeb.AccountControllerTest do
     assert reset("ann@example.com", code, "a brand new password").status == 422
   end
 
+  defmodule BrokenMailer do
+    use Swoosh.Adapter
+    def deliver(_email, _config), do: {:error, :auth_failed}
+  end
+
+  test "a mail that can't be sent is logged, without the code or the address", %{conn: conn} do
+    mailer = Application.fetch_env!(:lunchbox_api, LunchboxApi.Mailer)
+    on_exit(fn -> Application.put_env(:lunchbox_api, LunchboxApi.Mailer, mailer) end)
+    Application.put_env(:lunchbox_api, LunchboxApi.Mailer, adapter: BrokenMailer)
+
+    log = log_of_mails(fn -> assert register(conn, "ann@example.com").status == 201 end)
+    assert log =~ "Sending a verify code failed: :auth_failed"
+    refute log =~ "ann@example.com"
+    refute log =~ ~r/[A-Z2-7]{4}-[A-Z2-7]{4}/
+  end
+
+  test "all mails together are capped, which is logged" do
+    user_fixture("ann@example.com")
+    for _ <- 1..100, do: LoginLimiter.allow?(:mails, 100)
+    log = log_of_mails(fn -> assert forgot("ann@example.com").status == 204 end)
+    assert log =~ "Mail limit reached, reset code not sent"
+    refute_receive {:email, _}, 50
+  end
+
+  # Runs `fun` and waits for the background mails it started.
+  defp log_of_mails(fun) do
+    ExUnit.CaptureLog.capture_log(fn ->
+      fun.()
+
+      for pid <- Task.Supervisor.children(LunchboxApi.TaskSupervisor) do
+        ref = Process.monitor(pid)
+        assert_receive {:DOWN, ^ref, _, _, _}, 1000
+      end
+    end)
+  end
+
   test "nobody can flood an inbox" do
     user_fixture("ann@example.com")
     for _ <- 1..3, do: assert(forgot("ann@example.com").status == 204)

@@ -31,11 +31,11 @@ defmodule LunchboxApiWeb.Telemetry do
       ),
 
       # Database Metrics
-      summary("lunchboxapi.repo.query.total_time", unit: {:native, :millisecond}),
-      summary("lunchapiapp.repo.query.decode_time", unit: {:native, :millisecond}),
-      summary("lunchapiapp.repo.query.query_time", unit: {:native, :millisecond}),
-      summary("lunchapiapp.repo.query.queue_time", unit: {:native, :millisecond}),
-      summary("lunchapiapp.repo.query.idle_time", unit: {:native, :millisecond}),
+      summary("lunchbox_api.repo.query.total_time", unit: {:native, :millisecond}),
+      summary("lunchbox_api.repo.query.decode_time", unit: {:native, :millisecond}),
+      summary("lunchbox_api.repo.query.query_time", unit: {:native, :millisecond}),
+      summary("lunchbox_api.repo.query.queue_time", unit: {:native, :millisecond}),
+      summary("lunchbox_api.repo.query.idle_time", unit: {:native, :millisecond}),
 
       # VM Metrics
       summary("vm.memory.total", unit: {:byte, :kilobyte}),

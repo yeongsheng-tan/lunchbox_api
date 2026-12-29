@@ -10,6 +10,11 @@ defmodule LunchboxApi.MixProject do
       start_permanent: Mix.env() == :prod,
       aliases: aliases(),
       deps: deps(),
+      # Not measurable or not app code: macros that only run while compiling, generated
+      # Inspect implementations, and the test helpers themselves.
+      test_coverage: [
+        ignore_modules: [LunchboxApiWeb, ~r/^Inspect\./, ~r/(Conn|Data|Channel)Case$/]
+      ],
       compilers: [:leex, :yecc] ++ Mix.compilers(),
       listeners: [Phoenix.CodeReloader],
       releases: [
@@ -48,7 +53,7 @@ defmodule LunchboxApi.MixProject do
       {:postgrex, "~> 0.17"},
       {:phoenix_view, "~> 2.0"},
       {:phoenix_live_view, "~> 1.2.5"},
-      {:floki, "~> 0.35", only: :test},
+      {:lazy_html, ">= 0.1.0", only: :test},
       {:phoenix_html, "~> 4.0"},
       {:phoenix_html_helpers, "~> 1.0"},
       {:phoenix_live_reload, "~> 1.4", only: :dev},
