@@ -6,67 +6,70 @@ defmodule LunchboxApi.Lunchbox do
   import Ecto.Query, warn: false
   alias LunchboxApi.Repo
 
+  alias LunchboxApi.Accounts.User
   alias LunchboxApi.Lunchbox.Food
 
   @doc """
-  Returns the list of foods.
+  Returns the foods `user` owns.
 
   ## Examples
 
-      iex> list_foods()
+      iex> list_foods(user)
       [%Food{}, ...]
 
   """
-  def list_foods do
-    Repo.all(Food)
+  def list_foods(%User{} = user) do
+    Repo.all(owned_by(user))
   end
 
   @doc """
-  Gets a single food.
+  Gets a single food that `user` owns.
 
-  Returns `nil` if the Food does not exist.
+  Returns `nil` if the Food does not exist or belongs to someone else.
 
   ## Examples
 
-      iex> get_food(123)
+      iex> get_food(user, 123)
       %Food{}
 
-      iex> get_food(456)
+      iex> get_food(user, 456)
       nil
 
   """
-  def get_food(id), do: Repo.get(Food, id)
+  def get_food(%User{} = user, id), do: Repo.get(owned_by(user), id)
 
   @doc """
-  Gets a single food.
+  Gets a single food that `user` owns.
 
-  Raises `Ecto.NoResultsError` if the Food does not exist.
+  Raises `Ecto.NoResultsError` if the Food does not exist or belongs to someone else.
 
   ## Examples
 
-      iex> get_food!(123)
+      iex> get_food!(user, 123)
       %Food{}
 
-      iex> get_food!(456)
+      iex> get_food!(user, 456)
       ** (Ecto.NoResultsError)
 
   """
-  def get_food!(id), do: Repo.get!(Food, id)
+  def get_food!(%User{} = user, id), do: Repo.get!(owned_by(user), id)
+
+  defp owned_by(user), do: where(Food, user_id: ^user.id)
 
   @doc """
-  Creates a food.
+  Creates a food owned by `user`.
 
   ## Examples
 
-      iex> create_food(%{field: value})
+      iex> create_food(user, %{field: value})
       {:ok, %Food{}}
 
-      iex> create_food(%{field: bad_value})
+      iex> create_food(user, %{field: bad_value})
       {:error, %Ecto.Changeset{}}
 
   """
-  def create_food(attrs \\ %{}) do
-    %Food{}
+  def create_food(%User{} = user, attrs) do
+    %Food{user_id: user.id}
     |> Food.changeset(attrs)
     |> Repo.insert()
   end

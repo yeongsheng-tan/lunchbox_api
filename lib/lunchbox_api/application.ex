@@ -10,6 +10,8 @@ defmodule LunchboxApi.Application do
       LunchboxApi.Repo,
       LunchboxApiWeb.Telemetry,
       {Phoenix.PubSub, name: LunchboxApi.PubSub},
+      LunchboxApi.Accounts.LoginLimiter,
+      {Task.Supervisor, name: LunchboxApi.TaskSupervisor},
       # Start the endpoint when the application starts
       LunchboxApiWeb.Endpoint
       # Starts a worker by calling: LunchboxApi.Worker.start_link(arg)

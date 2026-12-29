@@ -5,6 +5,7 @@ defmodule LunchboxApi.Lunchbox.Food do
   schema "foods" do
     field :name, :string
     field :status, :string
+    belongs_to :user, LunchboxApi.Accounts.User
 
     timestamps()
   end
@@ -14,5 +15,7 @@ defmodule LunchboxApi.Lunchbox.Food do
     food
     |> cast(attrs, [:name, :status])
     |> validate_required([:name, :status])
+    |> validate_length(:name, max: 255)
+    |> validate_length(:status, max: 255)
   end
 end

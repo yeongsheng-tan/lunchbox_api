@@ -8,7 +8,7 @@ LunchboxAPI is a Phoenix-based REST API application for managing food items. It'
 - **Language**: Elixir 1.18.4
 - **Database**: PostgreSQL (dev/test), CockroachDB (production)
 - **ORM**: Ecto with SQL adapter
-- **Authentication**: HTTP Basic Auth
+- **Authentication**: Per-user bearer tokens (dev dashboard and mailbox: HTTP Basic Auth)
 - **Development Environment**: Devbox with Node.js 22.14.0
 - **Deployment**: Gigalixir (cloud platform)
 
@@ -21,7 +21,12 @@ LunchboxAPI is a Phoenix-based REST API application for managing food items. It'
 
 ### Business Logic (`lib/lunchbox_api/lunchbox/`)
 - `lunchbox.ex` - Context module (business logic layer)
-- `food.ex` - Food schema and changeset validation
+- `food.ex` - Food schema and changeset validation; every food belongs to a user
+
+### Accounts (`lib/lunchbox_api/accounts/`)
+- `accounts.ex` - Register, verify email, reset password, authenticate, create/check/delete tokens
+- `code_email.ex` - The emails that carry codes, sent by `LunchboxApi.Mailer` (Swoosh)
+- `login_limiter.ex` - Per 5 minutes: 10 logins, 10 code tries and 3 codes sent per email, 50 sign-ups and 100 mails in total; 2 password hashes at once
 
 ### Web Layer (`lib/lunchbox_api_web/`)
 - `router.ex` - Route definitions with authentication pipelines
@@ -37,6 +42,7 @@ LunchboxAPI is a Phoenix-based REST API application for managing food items. It'
 schema "foods" do
   field :name, :string      # Required
   field :status, :string    # Required
+  belongs_to :user, User    # Set from the token, never from params
   timestamps()              # inserted_at, updated_at
 end
 ```
@@ -44,13 +50,20 @@ end
 ## API Endpoints
 
 ### Authentication
-- **Method**: HTTP Basic Auth
-- **Environment Variables**: 
-  - `BASIC_AUTH_USERNAME` (default: "specialUserName")
-  - `BASIC_AUTH_PASSWORD` (default: "superSecretPassword")
+- `POST /api/v1/users` - Register, body `{"user": {"email", "password"}}` (password 12+ chars); emails a code, returns no token
+- `POST /api/v1/users/verify` - Body `{"user": {"email", "code", "password"}}`; returns a token
+- `POST /api/v1/session` - Log in, same body as register; returns a token, or 403 and emails a new code while the address is unverified
+- `POST /api/v1/password/forgot` - Body `{"user": {"email"}}`; emails a code. 204 whether or not the account exists, 429 after 3 in 5 minutes
+- `POST /api/v1/password/reset` - Body `{"user": {"email", "code", "password"}}`; ends all sessions, returns a token
+- `DELETE /api/v1/session` - Log out (revokes this token)
+- `DELETE /api/v1/users/me` - Delete the account with its foods and tokens
+- Everything else under `/api/v1` needs `Authorization: Bearer <token>`; tokens last 60 days
+- Tokens are 256 random bits stored as SHA-256, passwords Argon2id, emailed codes (15 minutes, single use) as HMAC-SHA-256 keyed with `secret_key_base`. No RSA/ECC signatures (RS256/ES256/EdDSA JWTs), which quantum computers break
+- `BASIC_AUTH_USERNAME` / `BASIC_AUTH_PASSWORD` only protect the dev/test LiveDashboard and `/dev/mailbox`, which shows mail "sent" in dev (JSON: `/dev/mailbox/json`)
+- Test by hand with HTTPie: `http -A bearer -a <token> :4000/api/v1/foods`
 
 ### Food Management (`/api/v1/foods`)
-- `GET /api/v1/foods` - List all foods
+- `GET /api/v1/foods` - List your foods (other users' foods answer 404)
 - `POST /api/v1/foods` - Create new food
 - `GET /api/v1/foods/:id` - Get specific food
 - `PUT /api/v1/foods/:id` - Update food
@@ -118,6 +131,10 @@ mix ecto.reset    # Drop and recreate
 - `config/test.exs` - Testing (PostgreSQL with sandbox)
 - `config/prod.exs` - Production (CockroachDB/PostgreSQL)
 
+### Production Settings (`config/runtime.exs`)
+- `DATABASE_SSL_HOST` - Required; the `*.db.gigalixir.net` name (`gigalixir pg`) the database certificate must carry. It is checked against `priv/cert/gigalixir_ca.pem`
+- `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM` - Required; port 587 with STARTTLS
+
 ### Database Configuration
 Development uses PostgreSQL with standard credentials:
 ```elixir
@@ -132,7 +149,7 @@ config :lunchbox_api, LunchboxApi.Repo,
 
 ### Controller Tests
 - Use `LunchboxApiWeb.ConnCase` for integration tests
-- Basic auth setup in test setup blocks
+- `log_in(conn, user_fixture())` from `ConnCase` authenticates a test connection
 - JSON response assertions with `json_response/2`
 - HTTP status code verification
 
@@ -140,7 +157,7 @@ config :lunchbox_api, LunchboxApi.Repo,
 ```elixir
 setup %{conn: _conn} do
   conn = build_conn()
-    |> using_basic_auth(@username, @password)
+    |> log_in(user_fixture())
     |> put_req_header("accept", "application/json")
   {:ok, conn: conn}
 end
@@ -151,7 +168,7 @@ end
 ### Local Development
 - PostgreSQL database
 - Phoenix server on port 4000
-- Basic auth for API access
+- Per-user bearer tokens for API access
 
 ### Production (Gigalixir)
 - Elixir releases (OTP)
@@ -179,7 +196,7 @@ end
 - Pattern matching for control flow
 
 ### Security
-- Basic HTTP authentication on all API endpoints
+- Per-user bearer token on all API endpoints except register, login and the emailed-code ones; HTTPS only in production
 - Environment variable configuration
 - No sensitive data in version control
 

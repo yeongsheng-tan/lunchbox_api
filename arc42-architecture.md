@@ -5,7 +5,7 @@
 ### 1.1 Requirements Overview
 LunchboxAPI is a REST API service for managing food items with the following key requirements:
 - CRUD operations for food entities
-- HTTP Basic Authentication
+- Per-user accounts with verified email addresses (HTTP Basic Authentication is deprecated, see ADR-003)
 - Multi-database support (PostgreSQL/CockroachDB)
 - Cloud deployment capability
 - Development environment consistency
@@ -16,7 +16,7 @@ LunchboxAPI is a REST API service for managing food items with the following key
 | 1 | **Reliability** | API must handle database failures gracefully |
 | 2 | **Portability** | Support both PostgreSQL and CockroachDB |
 | 3 | **Maintainability** | Clear separation of concerns using Phoenix contexts |
-| 4 | **Security** | All API endpoints protected by Basic Auth |
+| 4 | **Security** | Users only reach their own foods, with a bearer token |
 | 5 | **Testability** | Comprehensive test coverage with isolated test environment |
 
 ### 1.3 Stakeholders
@@ -32,7 +32,7 @@ LunchboxAPI is a REST API service for managing food items with the following key
 - **Platform**: Elixir/OTP ecosystem
 - **Framework**: Phoenix Framework 1.8+
 - **Database**: PostgreSQL (dev/test), CockroachDB (production option)
-- **Authentication**: HTTP Basic Auth only
+- **Authentication**: Per-user bearer tokens (~~HTTP Basic Auth only~~, deprecated)
 - **Deployment**: Gigalixir cloud platform
 
 ### 2.2 Organizational Constraints
@@ -48,7 +48,7 @@ LunchboxAPI is a REST API service for managing food items with the following key
 graph TB
     Client[API Client] -->|HTTP/JSON| API[LunchboxAPI]
     API -->|SQL| DB[(Database)]
-    API -->|Auth| Auth[Basic Auth]
+    API -->|Auth| Auth[Bearer tokens]
     
     subgraph "External Systems"
         Client
@@ -108,7 +108,8 @@ graph TB
 |----------|-----------|
 | **Phoenix Framework** | Mature Elixir web framework with excellent performance |
 | **Ecto ORM** | Database abstraction supporting multiple adapters |
-| **Basic Auth** | Simple, stateless authentication suitable for API |
+| **Bearer tokens** | Per user, revocable, safe from quantum computers (ADR-004) |
+| ~~**Basic Auth**~~ (deprecated) | Simple, stateless authentication suitable for API |
 | **JSON API** | Standard, widely supported data format |
 | **Devbox** | Reproducible development environments |
 
@@ -185,7 +186,7 @@ sequenceDiagram
     participant DB as Database
     
     Client->>Router: HTTP Request
-    Router->>Auth: Basic Auth Check
+    Router->>Auth: Bearer Token Check
     Auth-->>Router: Auth Success
     Router->>Controller: Route to Action
     Controller->>Context: Business Operation
@@ -284,8 +285,9 @@ graph TB
 ## 8. Cross-cutting Concepts
 
 ### 8.1 Security
-- **Authentication**: HTTP Basic Auth on all API endpoints
-- **Authorization**: Single-tier access (authenticated users have full access)
+- **Authentication**: Bearer token on all API endpoints except sign-up, login and password reset
+- **Authorization**: Users only see and change their own foods
+- **Transport**: HTTPS only in production; database and mail server certificates are verified
 - **Data Validation**: Ecto changeset validation prevents invalid data
 - **Environment Variables**: Sensitive configuration externalized
 
@@ -327,13 +329,23 @@ graph TB
 - ❌ Additional complexity in configuration
 
 ### 9.3 ADR-003: Basic Authentication
-**Status**: Accepted  
+**Status**: ⚠️ Deprecated, superseded by ADR-004. Kept for history; only the dev dashboard and mailbox still use it  
 **Context**: Simple API authentication requirement  
 **Decision**: Use HTTP Basic Auth  
 **Consequences**:
 - ✅ Simple implementation and testing
 - ✅ Stateless authentication
 - ❌ Limited scalability for complex auth scenarios
+
+### 9.4 ADR-004: Per-user Accounts with Opaque Tokens
+**Status**: Accepted  
+**Context**: The mobile app shipped the shared Basic Auth login, which anyone could extract, and all users shared one food list  
+**Decision**: Accounts with emailed verification and reset codes; random 256-bit bearer tokens stored as SHA-256; Argon2id passwords  
+**Consequences**:
+- ✅ Tokens can be revoked and don't rely on RSA/ECC signatures, unlike common JWTs
+- ✅ Forgotten passwords can be reset
+- ❌ Every request reads the token from the database
+- ❌ Needs an SMTP provider
 
 ## 10. Quality Requirements
 
@@ -358,11 +370,12 @@ graph TB
 | Risk | Impact | Probability | Mitigation |
 |------|--------|-------------|------------|
 | Database vendor lock-in | Medium | Low | Multi-database support via Ecto |
-| Basic Auth limitations | Medium | Medium | Plan migration to JWT/OAuth |
+| Mail provider outage blocks sign-up and password reset | Medium | Low | Provider can be swapped by configuration |
+| ~~Basic Auth limitations~~ (resolved by ADR-004) | Medium | Medium | Plan migration to JWT/OAuth |
 | Single point of failure | High | Low | Load balancer and multiple instances |
 
 ### 11.2 Technical Debt
-- **Authentication**: Basic Auth may not scale for complex scenarios
+- ~~**Authentication**: Basic Auth may not scale for complex scenarios~~ (resolved by ADR-004)
 - **Error Handling**: Could benefit from more granular error types
 - **Monitoring**: Limited observability in current implementation
 - **API Versioning**: No versioning strategy beyond URL prefix

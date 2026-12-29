@@ -1,7 +1,6 @@
 defmodule LunchboxApiWeb.FoodControllerTest do
   import Plug.Conn
   import Phoenix.ConnTest
-  import Plug.BasicAuth
   use LunchboxApiWeb.ConnCase
 
   alias LunchboxApi.Lunchbox
@@ -17,28 +16,21 @@ defmodule LunchboxApiWeb.FoodControllerTest do
   }
   @invalid_attrs %{name: nil, status: nil}
 
-  # get auth username
-  @username System.get_env("BASIC_AUTH_USERNAME")
-  @password System.get_env("BASIC_AUTH_PASSWORD")
-
   # setup auth on conn
   setup %{conn: _conn} do
+    user = user_fixture()
+
     conn =
       build_conn()
-      |> using_basic_auth(@username, @password)
+      |> log_in(user)
       |> put_req_header("accept", "application/json")
 
-    {:ok, conn: conn}
+    {:ok, conn: conn, user: user}
   end
 
-  def fixture(:food) do
-    {:ok, food} = Lunchbox.create_food(@create_attrs)
+  def fixture(:food, user) do
+    {:ok, food} = Lunchbox.create_food(user, @create_attrs)
     food
-  end
-
-  # basic auth
-  defp using_basic_auth(conn, username, password) do
-    conn |> put_req_header("authorization", encode_basic_auth(username, password))
   end
 
   describe "index" do
@@ -65,6 +57,36 @@ defmodule LunchboxApiWeb.FoodControllerTest do
     test "renders errors when data is invalid", %{conn: conn} do
       conn = post(conn, Routes.food_path(conn, :create), food: @invalid_attrs)
       assert json_response(conn, 422)["errors"] != %{}
+    end
+  end
+
+  describe "someone else's food" do
+    setup [:create_food]
+
+    test "can't be listed, read, changed or deleted", %{food: food, user: owner} do
+      other = build_conn() |> log_in(user_fixture())
+
+      assert json_response(get(other, Routes.food_path(other, :index)), 200)["data"] == []
+      assert json_response(get(other, Routes.food_path(other, :show, food)), 404)
+
+      assert json_response(
+               put(other, Routes.food_path(other, :update, food), food: @update_attrs),
+               404
+             )
+
+      assert json_response(delete(other, Routes.food_path(other, :delete, food)), 404)
+      assert Lunchbox.get_food!(owner, food.id) == food
+    end
+
+    test "can't be created by naming another owner", %{conn: conn, user: user} do
+      other = user_fixture()
+      attrs = Map.put(@create_attrs, :user_id, other.id)
+
+      id =
+        json_response(post(conn, Routes.food_path(conn, :create), food: attrs), 201)["data"]["id"]
+
+      assert Lunchbox.get_food(user, id)
+      refute Lunchbox.get_food(other, id)
     end
   end
 
@@ -102,8 +124,8 @@ defmodule LunchboxApiWeb.FoodControllerTest do
     end
   end
 
-  defp create_food(_) do
-    food = fixture(:food)
+  defp create_food(%{user: user}) do
+    food = fixture(:food, user)
     {:ok, food: food}
   end
 end

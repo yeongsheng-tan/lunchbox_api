@@ -14,6 +14,7 @@ defmodule LunchboxApiWeb.ConnCase do
   """
 
   use ExUnit.CaseTemplate
+  import ExUnit.Assertions, only: [assert_receive: 2]
 
   using do
     quote do
@@ -30,12 +31,34 @@ defmodule LunchboxApiWeb.ConnCase do
     end
   end
 
-  setup tags do
-    :ok = Ecto.Adapters.SQL.Sandbox.checkout(LunchboxApi.Repo)
+  @doc "Creates a user with a verified email address."
+  def user_fixture(email \\ "user#{System.unique_integer([:positive])}@example.com") do
+    %LunchboxApi.Accounts.User{verified_at: NaiveDateTime.utc_now(:second)}
+    |> LunchboxApi.Accounts.User.registration_changeset(%{
+      email: email,
+      password: "correct horse battery"
+    })
+    |> LunchboxApi.Repo.insert!()
+  end
 
-    if !tags[:async] do
-      Ecto.Adapters.SQL.Sandbox.mode(LunchboxApi.Repo, {:shared, self()})
-    end
+  @doc "Sends `user`'s bearer token with every request on `conn`."
+  def log_in(conn, user) do
+    {:ok, token} = LunchboxApi.Accounts.create_token(user)
+    Plug.Conn.put_req_header(conn, "authorization", "Bearer " <> token)
+  end
+
+  setup tags do
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(LunchboxApi.Repo, shared: !tags[:async])
+
+    on_exit(fn ->
+      # Mail goes out in background tasks that still need the database.
+      for pid <- Task.Supervisor.children(LunchboxApi.TaskSupervisor) do
+        ref = Process.monitor(pid)
+        assert_receive {:DOWN, ^ref, _, _, _}, 1000
+      end
+
+      Ecto.Adapters.SQL.Sandbox.stop_owner(owner)
+    end)
 
     {:ok, conn: Phoenix.ConnTest.build_conn()}
   end

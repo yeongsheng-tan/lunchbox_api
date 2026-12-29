@@ -3,6 +3,10 @@ defmodule LunchboxApi.LunchboxTest do
 
   alias LunchboxApi.Lunchbox
 
+  setup do
+    {:ok, user: LunchboxApiWeb.ConnCase.user_fixture()}
+  end
+
   describe "foods" do
     alias LunchboxApi.Lunchbox.Food
 
@@ -10,56 +14,52 @@ defmodule LunchboxApi.LunchboxTest do
     @update_attrs %{name: "some updated name", status: "some updated status"}
     @invalid_attrs %{name: nil, status: nil}
 
-    def food_fixture(attrs \\ %{}) do
-      {:ok, food} =
-        attrs
-        |> Enum.into(@valid_attrs)
-        |> Lunchbox.create_food()
-
+    def food_fixture(user) do
+      {:ok, food} = Lunchbox.create_food(user, @valid_attrs)
       food
     end
 
-    test "list_foods/0 returns all foods" do
-      food = food_fixture()
-      assert Lunchbox.list_foods() == [food]
+    test "list_foods/1 returns the foods of the user", %{user: user} do
+      food = food_fixture(user)
+      assert Lunchbox.list_foods(user) == [food]
     end
 
-    test "get_food!/1 returns the food with given id" do
-      food = food_fixture()
-      assert Lunchbox.get_food!(food.id) == food
+    test "get_food!/2 returns the food with given id", %{user: user} do
+      food = food_fixture(user)
+      assert Lunchbox.get_food!(user, food.id) == food
     end
 
-    test "create_food/1 with valid data creates a food" do
-      assert {:ok, %Food{} = food} = Lunchbox.create_food(@valid_attrs)
+    test "create_food/2 with valid data creates a food", %{user: user} do
+      assert {:ok, %Food{} = food} = Lunchbox.create_food(user, @valid_attrs)
       assert food.name == "some name"
       assert food.status == "some status"
     end
 
-    test "create_food/1 with invalid data returns error changeset" do
-      assert {:error, %Ecto.Changeset{}} = Lunchbox.create_food(@invalid_attrs)
+    test "create_food/2 with invalid data returns error changeset", %{user: user} do
+      assert {:error, %Ecto.Changeset{}} = Lunchbox.create_food(user, @invalid_attrs)
     end
 
-    test "update_food/2 with valid data updates the food" do
-      food = food_fixture()
+    test "update_food/2 with valid data updates the food", %{user: user} do
+      food = food_fixture(user)
       assert {:ok, %Food{} = food} = Lunchbox.update_food(food, @update_attrs)
       assert food.name == "some updated name"
       assert food.status == "some updated status"
     end
 
-    test "update_food/2 with invalid data returns error changeset" do
-      food = food_fixture()
+    test "update_food/2 with invalid data returns error changeset", %{user: user} do
+      food = food_fixture(user)
       assert {:error, %Ecto.Changeset{}} = Lunchbox.update_food(food, @invalid_attrs)
-      assert food == Lunchbox.get_food!(food.id)
+      assert food == Lunchbox.get_food!(user, food.id)
     end
 
-    test "delete_food/1 deletes the food" do
-      food = food_fixture()
+    test "delete_food/1 deletes the food", %{user: user} do
+      food = food_fixture(user)
       assert {:ok, %Food{}} = Lunchbox.delete_food(food)
-      assert_raise Ecto.NoResultsError, fn -> Lunchbox.get_food!(food.id) end
+      assert_raise Ecto.NoResultsError, fn -> Lunchbox.get_food!(user, food.id) end
     end
 
-    test "change_food/1 returns a food changeset" do
-      food = food_fixture()
+    test "change_food/1 returns a food changeset", %{user: user} do
+      food = food_fixture(user)
       assert %Ecto.Changeset{} = Lunchbox.change_food(food)
     end
   end

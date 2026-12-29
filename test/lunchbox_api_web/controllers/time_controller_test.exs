@@ -1,26 +1,16 @@
 defmodule LunchboxApiWeb.TimeControllerTest do
   import Plug.Conn
   import Phoenix.ConnTest
-  import Plug.BasicAuth
   use LunchboxApiWeb.ConnCase
-
-  # get auth username
-  @username System.get_env("BASIC_AUTH_USERNAME")
-  @password System.get_env("BASIC_AUTH_PASSWORD")
 
   # setup auth on conn
   setup %{conn: _conn} do
     conn =
       build_conn()
-      |> using_basic_auth(@username, @password)
+      |> log_in(user_fixture())
       |> put_req_header("accept", "application/json")
 
     {:ok, conn: conn}
-  end
-
-  # basic auth
-  defp using_basic_auth(conn, username, password) do
-    conn |> put_req_header("authorization", encode_basic_auth(username, password))
   end
 
   describe "GET /api/v1/time_now" do

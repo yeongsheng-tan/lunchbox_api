@@ -51,21 +51,36 @@
   ```
   BASIC_AUTH_USERNAME=specialUserName BASIC_AUTH_PASSWORD=superSecretPassword mix phx.server
   ```
-  * Hit lunchbox_api REST endpoint at `http://localhost:4000/api/v1/foods` from your browser. You will be prompted for `BASIC_AUTH`.
-  * Login using `BASIC_AUTH_USERNAME` and `BASIC_AUTH_PASSWORD` used to start phoenix server.
-  * Use [Insomnia](https://insomnia.rest/) to test above `GET` query supplying `BASIC_AUTH` details as above and expect response as (assuming fresh clean empty cockroachdb instance):
+  * Test the API with [HTTPie](https://httpie.io/cli) (`brew install httpie`). Register, which emails a code:
   ```
-  {"data":[]}
+  http POST :4000/api/v1/users 'user[email]=you@example.com' 'user[password]=at least 12 characters'
   ```
-  * Test `POST` to create a food record using Insomnia to `http://localhost:4000/api/v1/foods` using sample `POST` JSON payload:
+  * Nothing is really sent in dev: read the code at [`http://localhost:4000/dev/mailbox`](http://localhost:4000/dev/mailbox) (log in with `BASIC_AUTH_USERNAME` and `BASIC_AUTH_PASSWORD`). Trade it for a token:
   ```
-  {
-    "food": {
-      "name": "coffee",
-      "status": "roasted"
-    }
-  }
+  http POST :4000/api/v1/users/verify 'user[email]=you@example.com' 'user[code]=ABCD-2345' 'user[password]=at least 12 characters'
   ```
+  * `GET` your foods and expect `{"data":[]}`:
+  ```
+  http -A bearer -a <token> :4000/api/v1/foods
+  ```
+  * `POST` to create a food record:
+  ```
+  http -A bearer -a <token> POST :4000/api/v1/foods 'food[name]=coffee' 'food[status]=roasted'
+  ```
+  * Log in again later, or replace a forgotten password (emails a code):
+  ```
+  http POST :4000/api/v1/session 'user[email]=you@example.com' 'user[password]=at least 12 characters'
+
+  http POST :4000/api/v1/password/forgot 'user[email]=you@example.com'
+  http POST :4000/api/v1/password/reset 'user[email]=you@example.com' 'user[code]=ABCD-2345' 'user[password]=another 12+ characters'
+  ```
+
+  > **⚠️ Deprecated, kept for history.** The API no longer accepts `BASIC_AUTH`; it only protects the dev dashboard and mailbox.
+  >
+  >   * ~~Hit lunchbox_api REST endpoint at `http://localhost:4000/api/v1/foods` from your browser. You will be prompted for `BASIC_AUTH`.~~
+  >   * ~~Login using `BASIC_AUTH_USERNAME` and `BASIC_AUTH_PASSWORD` used to start phoenix server.~~
+  >   * ~~Use [Insomnia](https://insomnia.rest/) to test above `GET` query supplying `BASIC_AUTH` details as above.~~
+
   * Visit [`http://localhost:4000`](http://localhost:4000) from your browser. Route for root of web app is connected to same api `GET` route of `/api/v1/foods` and you should thus see response of JSON payload as (given above `POST` succeeded):
   ```
   {
@@ -82,7 +97,7 @@
 ##### Setup and configure Gigalixir account-app and deploy elixir releases OTP release to Gigalixir and run lunchbox_api against PostgreSQL.
   * Generate prod OTP release for release into Gigalixir (**N/B: currently gigalixir only has PostgreSQL; However, the code will work as-is**)
   ```
-  BASIC_AUTH_USERNAME=specialPowerUserName BASIC_AUTH_PASSWORD=<password> MIX_ENV=prod mix release --env=prod
+  MIX_ENV=prod mix release --env=prod
   ```
   * Create gigalixir app `APP_NAME=$(gigalixir create)`
   * Verify app created in gigalixir `gigalixir apps` and expect something similar as:
@@ -109,17 +124,30 @@
     "DATABASE_URL": "ecto://<user>:<password>@<host>:5432/<database>"
   }
   ```
-  * Add gigalixir env config to store BASIC AUTH credentials:
+  * The app only connects to a database whose certificate is signed by Gigalixir's CA (`priv/cert/gigalixir_ca.pem`) and carries the name in `DATABASE_SSL_HOST`. That is the `host` shown by `gigalixir pg`:
   ```
-  gigalixir config:set BASIC_AUTH_USERNAME=”specialPowerUserName”
-  gigalixir config:set BASIC_AUTH_PASSWORD=”<password>”
-  gigalixir config
-  {
-    "BASIC_AUTH_PASSWORD": "<password>",
-    "BASIC_AUTH_USERNAME": "specialPowerUserName",
-    "DATABASE_URL": "ecto://<user>:<password>@<host>:5432/<database>"
-  }
+  gigalixir config:set --no-restart DATABASE_SSL_HOST=us-central1-free-tier-<name>.db.gigalixir.net
   ```
+  Leave `?ssl=...` out of `DATABASE_URL`: it overrides these checks.
+  * Set up mail for sign-up and password reset codes. Gigalixir has no mail service, but any provider with SMTP on port 587 (STARTTLS) works. [Brevo](https://www.brevo.com/free-smtp-server/) is free for 300 mails a day and needs no domain of your own. **The app won't start without these**:
+  ```
+  gigalixir config:set --no-restart SMTP_HOST=smtp-relay.brevo.com SMTP_USERNAME='<SMTP login>' SMTP_PASSWORD='<SMTP key>' MAIL_FROM='<verified sender>'
+  ```
+
+  > **⚠️ Deprecated, kept for history.** Production no longer uses `BASIC_AUTH`; every user has their own account.
+  >
+  > ~~Add gigalixir env config to store BASIC AUTH credentials:~~
+  > ```
+  > gigalixir config:set BASIC_AUTH_USERNAME=”specialPowerUserName”
+  > gigalixir config:set BASIC_AUTH_PASSWORD=”<password>”
+  > gigalixir config
+  > {
+  >   "BASIC_AUTH_PASSWORD": "<password>",
+  >   "BASIC_AUTH_USERNAME": "specialPowerUserName",
+  >   "DATABASE_URL": "ecto://<user>:<password>@<host>:5432/<database>"
+  > }
+  > ```
+
   * Add your ssh key to gigalixir for ssh command access
   ```
   gigalixir add_ssh_key "$(cat ~/.ssh/id_rsa.pub)"
@@ -132,15 +160,15 @@
   ```
   gigalixir ps:migrate
   ```
-  * Test your app using `curl`:
+  * Test your app using [HTTPie](https://httpie.io/cli):
     * `GET`
     ```
-    > curl https://blue-glistening-xenopus.gigalixirapp.com/api/v1/foods --user specialPowerUserName:<password>
+    > https -b -A bearer -a <token> blue-glistening-xenopus.gigalixirapp.com/api/v1/foods
     {"data":[]}
     ```
     * `POST`
     ```
-    > curl -i --user specialPowerUserName:<password>-H "Content-Type: application/json" -H "Accept: application/json" -X POST -d '{"food":{"name":"cheese", "status":"really old and getting stinky"}}' https://blue-glistening-xenopus.gigalixirapp.com/api/v1/foods
+    > https -A bearer -a <token> POST blue-glistening-xenopus.gigalixirapp.com/api/v1/foods 'food[name]=cheese' 'food[status]=really old and getting stinky'
     HTTP/2 201
     server: nginx/1.15.8
     date: Sat, 02 Mar 2019 12:50:25 GMT
@@ -156,7 +184,7 @@
     ```
     * `GET`
     ```
-    > curl https://blue-glistening-xenopus.gigalixirapp.com/api/v1/foods --user specialPowerUserName:<password>
+    > https -b -A bearer -a <token> blue-glistening-xenopus.gigalixirapp.com/api/v1/foods
     {"data":[{"id":1,"name":"cheese","status":"really old and getting stinky"}]}
     ```
 

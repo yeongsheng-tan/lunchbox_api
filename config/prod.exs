@@ -17,6 +17,8 @@ config :lunchbox_api, LunchboxApiWeb.Endpoint,
     http_2_options: [enabled: false]
   ],
   server: true,
+  # Logins and tokens must never travel unencrypted; Gigalixir terminates TLS in front of us
+  force_ssl: [host: nil, hsts: true, rewrite_on: [:x_forwarded_proto]],
   check_origin: ["//*.gigalixirapp.com"],
   secret_key_base: System.get_env("SECRET_KEY_BASE"),
   url: [host: "gigalixirapp.com", port: 80],
@@ -56,11 +58,5 @@ config :logger, level: :info
 #
 # Check `Plug.SSL` for all available options in `force_ssl`.
 
-config :lunchbox_api, LunchboxApi.Repo,
-  adapter: Ecto.Adapters.Postgres,
-  url: System.get_env("DATABASE_URL"),
-  database: "",
-  ssl: true,
-  ssl_opts: [verify: :verify_none],
-  # Free tier db only allows 1 conn
-  pool_size: 2
+# The database and mail server are set in runtime.exs
+config :swoosh, local: false
