@@ -1,0 +1,143 @@
+# Testing and linting
+
+| What | Where | Needs |
+|---|---|---|
+| Web API tests | `test/` | Postgres |
+| Mobile app tests | `mobile/lunchquest/test/` | Nothing: no device, API or database |
+| API smoke test | `test_server.sh` | Postgres, running local API, HTTPie |
+| Mobile end-to-end test | `mobile/lunchquest/e2e/` | Postgres, running local API, a simulator or emulator |
+| Lint, format, dependency audit | both projects | Nothing |
+
+There is no CI: run these before you push. For production, see the [smoke test in the runbook](production.md#5-smoke-test-production).
+
+## 1. Start Postgres
+
+```bash
+devbox services up -b        # start in the background
+devbox services ls           # wait for "Running" and "Ready"
+devbox services stop         # when you're done
+```
+
+It is `up -b`: `devbox services start` starts the services too, but has no `-b`.
+
+First time only: `mix deps.get`, in the repo root and in `mobile/lunchquest`.
+
+## 2. Web API tests
+
+In the repo root:
+
+```bash
+devbox run test                                                         # everything
+mix test                                                                # same, inside `devbox shell`
+mix test test/lunchbox_api_web/controllers/account_controller_test.exs  # one file, add :LINE for one test
+mix test --failed                                                       # only what failed last time
+mix test --cover                                                        # with coverage
+```
+
+- `mix test` creates and migrates the `lunchbox_api_test` database by itself. Your dev data isn't touched.
+- No mail is sent: tests catch it in memory.
+- `prod_config_test.exs` checks the production database certificate and mail settings, without connecting.
+- `--cover` ends with "threshold not met": Elixir expects 90% by default, and we are at 76% (2026-12-29). The tests themselves passed if it says so above that.
+
+## 3. Mobile app tests
+
+```bash
+cd mobile/lunchquest
+mix test
+```
+
+Warnings that `mob_nif` can't be loaded are normal: that part only exists on a device.
+
+## 4. Lint, format and audit
+
+| Check | Web API (repo root) | Mobile app (`mobile/lunchquest`) |
+|---|---|---|
+| Formatting | `mix format --check-formatted` | `mix format --check-formatted` |
+| Fix formatting | `mix format` | `mix format` |
+| Compiler warnings | `MIX_ENV=test mix compile --force --warnings-as-errors` | `MIX_ENV=test mix compile --force --warnings-as-errors` |
+| Credo | see below | `mix credo --strict` |
+| Vulnerable or retired packages | `mix hex.audit` | `mix hex.audit` |
+
+Credo is only installed in the mobile app. Run from there, it can check the API too:
+
+```bash
+cd mobile/lunchquest
+mix credo --strict                          # the app
+mix credo suggest --working-dir ../..       # the API
+mix credo explain lib/lunchquest/api.ex:42  # why is this line reported?
+```
+
+- Exit code 0 means nothing found.
+- The app also uses the ExSlop checks and must stay at "found no issues". Its rules are in `.credo.exs`.
+- The API has 2 known findings (2026-12-29): `register_user` and `use_code` in `accounts.ex` are nested too deep. Anything else is new.
+
+## 5. Everything without a device
+
+From the repo root, with Postgres running. It stops at the first failure:
+
+```bash
+(
+  set -e
+  mix format --check-formatted
+  MIX_ENV=test mix compile --warnings-as-errors
+  mix test
+  mix hex.audit
+  cd mobile/lunchquest
+  mix format --check-formatted
+  mix test
+  mix credo --strict
+  mix hex.audit
+) && echo "ALL GOOD"
+```
+
+## 6. API smoke test
+
+Checks a running server from the outside: home page, sign-up with an emailed code, foods and time. It deletes its test account at the end.
+
+```bash
+mix ecto.migrate && mix phx.server     # terminal 1
+bash test_server.sh                    # terminal 2, from the repo root. Needs `brew install httpie`
+```
+
+## 7. Mobile end-to-end test
+
+`e2e/account_flow.exs` drives the real app on a device against the local API and checks every step:
+
+1. Sign up, and get asked for the emailed code
+2. A wrong code is refused, the right one opens an empty lunchbox
+3. Pack a food, eat it, earn XP
+4. Sign out
+5. Reset the password with an emailed code
+6. Delete the account
+7. No tap went unhandled
+
+It reads the codes from the dev mailbox and removes its account again, unless it fails halfway.
+
+```bash
+# repo root, terminal 1
+mix ecto.migrate && mix phx.server
+
+# mobile/lunchquest, terminal 2, with a simulator or emulator running
+mix mob.deploy --android && mix run --no-start e2e/account_flow.exs android
+mix mob.deploy --ios     && mix run --no-start e2e/account_flow.exs ios
+```
+
+Starting devices, and the first `--native` build, are in the [app's README](../mobile/lunchquest/README.md#test-against-the-local-api).
+
+Each step prints `ok`. On a failure it prints `FAIL` with the step and what the app was showing, and exits with 1.
+
+| Message | Do this |
+|---|---|
+| `the app points at https://...` | That build uses production, where the test refuses to run. Deploy again without `LUNCHBOX_API_URL` |
+| `sign out in the app first` | Sign out under Quests, or your own session would be used |
+| `no running app found` | Start the device and deploy |
+| `can't read .../dev/mailbox` | Start the local API. Changed `BASIC_AUTH_*`? Set the same values here |
+| `The lunchbox server answered 500` | Open <http://localhost:4000> for the reason. Often "You must restart your server", after `mix.lock` or config changed |
+
+To add a check, add a `step` in `run/1`. `tap` presses a button by its `on_tap` tag, `type` fills a field, and `until` waits up to 8 seconds for something to become true.
+
+### Not covered automatically
+
+- Typing on the real keyboard, layout and looks: the script sends events straight to the app. Look at the screens yourself after changing them.
+- Staying signed in after a restart, and sessions revoked from elsewhere.
+- Physical phones, store builds, and the app against production.

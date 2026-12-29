@@ -1,0 +1,189 @@
+# Production runbook: Gigalixir, Postgres TLS, Brevo mail, smoke tests
+
+How `yellow-grubby-xenopus` was set up on 2026-12-29, the problems on the way, and how to test it. Commands are for zsh, from the repo root.
+
+```bash
+export GIGALIXIR_APP=yellow-grubby-xenopus             # default app for every gigalixir command
+URL=https://$GIGALIXIR_APP.gigalixirapp.com
+alias gigalixir=/opt/homebrew/bin/gigalixir            # see "Old CLI" below
+```
+
+Never put passwords, SMTP keys, codes or tokens in this repo, a chat or your shell history. `read -rs` below keeps them out.
+
+## 1. Settings
+
+| Variable | Value |
+|---|---|
+| `DATABASE_URL` | Set by Gigalixir. Must not contain `?ssl=...`, which overrides the checks in section 2 |
+| `DATABASE_SSL_HOST` | The database's `*.db.gigalixir.net` name (section 2) |
+| `SMTP_HOST` | `smtp-relay.brevo.com` |
+| `SMTP_USERNAME` | Brevo's SMTP login, `...@smtp-brevo.com` |
+| `SMTP_PASSWORD` | Brevo SMTP key, `xsmtpsib-...` |
+| `MAIL_FROM` | A sender verified in Brevo |
+
+All but `DATABASE_URL` are required by `config/runtime.exs`: without them the app refuses to start. `config:set` restarts the app unless you add `--no-restart`. Values can't be read back.
+
+## 2. Postgres certificate and TLS
+
+**Before:** `ssl_opts: [verify: :verify_none]` encrypted the connection but accepted any server, so somebody on the network could pose as the database.
+
+**Now:** the certificate must be signed by Gigalixir's own CA and carry the expected name. A normal public-CA check can't work, because Gigalixir signs these certificates itself and sends its CA along:
+
+```
+O=Gigalixir, CN=us-central1-free-tier-<name>.db.gigalixir.net
+└─ signed by O=Gigalixir, CN=Gigalixir CA   (valid until 2057-11-16)
+```
+
+### Set it up
+
+1. Find the database's name. It needs no authenticator code:
+   ```bash
+   gigalixir pg          # "host"
+   gigalixir config:set --no-restart DATABASE_SSL_HOST=<host>
+   ```
+2. The CA is in `priv/cert/gigalixir_ca.pem`. This is how it was fetched (needs OpenSSL 3+, not macOS's own):
+   ```bash
+   OPENSSL="$(brew --prefix openssl)/bin/openssl"; H=<host>
+   $OPENSSL s_client -starttls postgres -connect $H:5432 -showcerts </dev/null 2>/dev/null |
+     awk '/BEGIN CERT/{n++} n==2{print} n==2&&/END CERT/{exit}' > priv/cert/gigalixir_ca.pem
+   ```
+3. Check the server against it. Expect `Verification: OK` and `Verified peername`:
+   ```bash
+   $OPENSSL s_client -starttls postgres -connect $H:5432 -verify_hostname $H \
+     -CAfile priv/cert/gigalixir_ca.pem -verify_return_error </dev/null 2>/dev/null | grep Verif
+   $OPENSSL x509 -in priv/cert/gigalixir_ca.pem -noout -fingerprint -sha256
+   ```
+
+### ⚠️ Still open: is the CA genuine?
+
+Gigalixir doesn't publish it, so it was taken from their servers. It was the same on all four hostnames tried, but all from one network. Ask support@gigalixir.com to confirm this SHA-256 fingerprint:
+
+```
+F7:69:FF:91:7C:BA:80:50:34:20:BE:49:49:C4:2D:85:C5:8B:70:27:BA:F4:D5:AA:B0:D7:C4:8B:5C:C3:CE:11
+```
+
+### What was tested
+
+| Test | Result |
+|---|---|
+| Free-tier server, pinned CA, name from its certificate | connects |
+| Same server, older name `postgres-free-tier-v2020.gigalixir.com` | refused, name mismatch |
+| Same server, public CAs only | refused, unknown CA |
+| Production database, pinned CA, its own name | connects |
+| `test/lunchbox_api/prod_config_test.exs` | fails if the check is turned off or the CA file changes |
+
+### Workarounds
+
+- **`DATABASE_URL` can't be read.** It is masked, and `gigalixir pg --reveal` needs an authenticator code. `DATABASE_SSL_HOST` avoids having to: `DATABASE_URL` may use an older name for the same server, since only the certificate's name is checked.
+- **After moving to another database**, update `DATABASE_SSL_HOST` too.
+
+## 3. Brevo mail
+
+Gigalixir has no mail service. [Brevo](https://www.brevo.com/free-smtp-server/) is free for 300 mails a day and doesn't need a domain. The app uses port 587 with STARTTLS and checks the certificate (`config/runtime.exs`).
+
+1. Sign up at Brevo and verify a sender address. That address is `MAIL_FROM`.
+2. On the SMTP settings page, note the **Login** and generate a key: variant *Standard*. It is shown only once.
+3. **Settings > Security > [Authorized IPs](https://app.brevo.com/security/authorised_ips): deactivate blocking for SMTP keys.** Otherwise Brevo refuses the server. Gigalixir's outgoing address isn't fixed, so allowing single addresses isn't reliable. The key is then the only protection: keep it secret.
+4. Test the login, which sends no mail:
+   ```bash
+   read -r "LOGIN?SMTP login: "; read -rs "KEY?SMTP key: "; echo
+   curl -sv --max-time 20 --ssl-reqd smtp://smtp-relay.brevo.com:587 --user "$LOGIN:$KEY" 2>&1 | grep -E '^< (235|5)'
+   ```
+   | Answer | Meaning |
+   |---|---|
+   | `235` | Accepted (ignore a `502` after it, that is curl's `HELP`) |
+   | `525 Unauthorized IP address` | Step 3 is missing |
+   | `535` | Wrong login or key |
+5. Save it:
+   ```bash
+   gigalixir config:set SMTP_HOST=smtp-relay.brevo.com SMTP_USERNAME="$LOGIN" SMTP_PASSWORD="$KEY" MAIL_FROM='<verified sender>'
+   ```
+
+Good to know:
+
+- The key expires after 90 days without use. No sign-ups or resets for that long means no mail.
+- **To replace a key:** generate a new one, repeat steps 4 and 5, check that a reset mail arrives (section 5), then delete the old one.
+- Without your own domain, Brevo changes the sender to `...@<number>.brevosend.com`. Mail may land in spam. Verify a domain in Brevo before real users sign up.
+
+## 4. Deploy and migrate
+
+```bash
+git push origin main
+git push gigalixir main
+gigalixir ps                 # wait for "Healthy" and the new "sha"
+gigalixir ps:migrate
+```
+
+Until the migration has run, the API answers 500 (`relation "users" does not exist` in the logs).
+
+`ps:migrate` uses SSH. Add `~/.ssh/id_ed25519.pub` in the [console](https://console.gigalixir.com): the CLI can't add keys any more. Remove keys of computers you no longer have, since each one can open a shell in production.
+
+**`Permission denied (publickey)` with the key in the console**, or `ssh-add` says `agent refused operation`: another program acts as your SSH agent. Go around it once:
+
+```bash
+gigalixir ps:migrate -o "-i $HOME/.ssh/id_ed25519 -o IdentitiesOnly=yes -o IdentityAgent=none"
+```
+
+or for good, in `~/.ssh/config`:
+
+```
+Host us-central1.gcp.ssh.gigalixir.com
+  IdentityFile ~/.ssh/id_ed25519
+  IdentitiesOnly yes
+  IdentityAgent none
+```
+
+**Old CLI:** devbox ships 1.15.0, which comes first on the PATH and answers `Please upgrade the gigalixir CLI to 1.42.0 or later` for database commands. Use Homebrew's (`brew install gigalixir/brew/gigalixir`), as in the alias at the top.
+
+## 5. Smoke test production
+
+Needs [HTTPie](https://httpie.io/cli). `test_server.sh` is only for a local server: it reads the code from the dev mailbox.
+
+1. **App, database and migrations.** 401 = all fine, 500 = database or migration problem:
+   ```bash
+   https --print=h -A bearer -a x $URL/api/v1/foods | head -1
+   http --print=h http://$GIGALIXIR_APP.gigalixirapp.com/api/v1/foods | head -1     # 301 to https
+   ```
+2. **Sign-up and mail:**
+   ```bash
+   read -r "EMAIL?Email: "; read -rs "PW?Password (12+ characters): "; echo
+   https POST $URL/api/v1/users "user[email]=$EMAIL" "user[password]=$PW"                             # 201
+   read -r "CODE?Code from the email: "
+   TOKEN=$(https -b POST $URL/api/v1/users/verify "user[email]=$EMAIL" "user[code]=$CODE" "user[password]=$PW" | jq -r .data.token)
+   ```
+3. **Foods**, then log out:
+   ```bash
+   https -A bearer -a "$TOKEN" POST $URL/api/v1/foods 'food[name]=coffee' 'food[status]=roasted'      # 201
+   https -A bearer -a "$TOKEN" $URL/api/v1/foods                                                      # 200
+   https -A bearer -a "$TOKEN" DELETE $URL/api/v1/session                                             # 204
+   ```
+4. **Password reset**, which also ends every session and verifies the email:
+   ```bash
+   https POST $URL/api/v1/password/forgot "user[email]=$EMAIL"                                        # 204
+   read -r "CODE?Code from the email: "; read -rs "PW?New password: "; echo
+   https --print=h POST $URL/api/v1/password/reset "user[email]=$EMAIL" "user[code]=$CODE" "user[password]=$PW" | head -1   # 201
+   ```
+5. **The app against production:** see [Test against production](../mobile/lunchquest/README.md#test-against-production).
+
+**No email?** 201 and 204 only mean the request was accepted. Look for the send error, then ask for another code (at most 3 per 5 minutes; codes last 15):
+
+```bash
+gigalixir logs -t -n 200 | grep -E 'code failed|Mail limit'
+```
+
+`:auth_failed` = Brevo refused the login, for any of the reasons in section 3, step 4. No error = Brevo took the mail: check spam, then Brevo's own log.
+
+### First run, 2026-12-29
+
+| Step | Result |
+|---|---|
+| Deploy | Healthy, but 500 until migrated |
+| Migrate | Refused over SSH; worked with the key in the console and the agent skipped |
+| Register the first user (`id` 1) | 201, no email: `:auth_failed` |
+| Brevo login test from a Mac | 525, IP blocking was on. 235 after turning it off |
+| Reset code with the first SMTP settings | Still `:auth_failed`: the saved login or key was wrong |
+| Reset code with the right login and key | Email arrived within a minute |
+| Reset | 201 with a token |
+| App on the iOS simulator against production | Connects, a wrong login is refused, foods can be added |
+
+Not tested: the Android app against production, physical phones, App Store or Play Store builds.

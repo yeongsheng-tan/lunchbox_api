@@ -39,6 +39,7 @@
     port:      26257,
     pool_size: 10
   ```
+  * All tests, linting and end-to-end checks: see [Testing and linting](docs/testing.md).
   * Create and migrate your database with `mix ecto.setup`.
   * Run `mix ecto.migrate`.
   * Run tests.

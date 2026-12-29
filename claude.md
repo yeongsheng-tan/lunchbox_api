@@ -92,6 +92,7 @@ export BASIC_AUTH_PASSWORD=superSecretPassword
 Note: if direnv already loaded the devbox env, `devbox run` skips init_hook; open a fresh `devbox shell` to re-run set-env.sh.
 
 ### Testing
+Full guide, including mobile, end-to-end and linting: `docs/testing.md`.
 ```bash
 # Start postgresql DB process before attempt to run full test suite
 devbox services up -b

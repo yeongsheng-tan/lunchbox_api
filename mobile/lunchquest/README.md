@@ -31,7 +31,7 @@ Needs Zig 0.17.0, Java 17, Android NDK 27.2.12479018, Xcode 26+ (`mix mob.doctor
    ```
 4. Sign up in the app. No mail is sent in dev: read the code at <http://localhost:4000/dev/mailbox> (`BASIC_AUTH_USERNAME` / `BASIC_AUTH_PASSWORD`).
 
-`mix test` runs the app's tests without a device.
+`mix test` runs the app's tests without a device. End-to-end test and linting: see [Testing and linting](../../docs/testing.md).
 
 In the repo's devbox shell, first run `unset DEVELOPER_DIR SDKROOT` and `export PATH=/usr/bin:$PATH`, or the iOS build picks up Nix's `xcrun`.
 
