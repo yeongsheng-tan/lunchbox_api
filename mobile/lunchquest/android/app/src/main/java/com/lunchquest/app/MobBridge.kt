@@ -1,4 +1,4 @@
-package com.example.lunchquest
+package com.lunchquest.app
 
 import android.app.Activity
 import android.app.AlarmManager
@@ -3855,7 +3855,7 @@ object MobBridge {
     // State lives in this object (singleton). Sessions are integer handles
     // returned from open(); reused only after process restart.
 
-    private const val ACTION_USB_PERMISSION = "com.example.lunchquest.USB_PERMISSION"
+    private const val ACTION_USB_PERMISSION = "com.lunchquest.app.USB_PERMISSION"
 
     private data class UsbSession(
         val pid: Long,

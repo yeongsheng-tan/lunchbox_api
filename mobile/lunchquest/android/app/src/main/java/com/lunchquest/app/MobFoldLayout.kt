@@ -1,4 +1,4 @@
-package com.example.lunchquest
+package com.lunchquest.app
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable

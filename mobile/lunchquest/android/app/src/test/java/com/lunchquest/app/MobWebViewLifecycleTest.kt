@@ -1,4 +1,4 @@
-package com.example.lunchquest
+package com.lunchquest.app
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

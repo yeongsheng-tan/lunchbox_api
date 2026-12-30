@@ -30,7 +30,7 @@ def ertsVsn = new File(mobOtpRelease).listFiles()
     ?.find { it.name.startsWith('erts-') }?.name ?: 'erts-17.0'
 
 android {
-    namespace = 'com.example.lunchquest'
+    namespace = 'com.lunchquest.app'
     compileSdk 35
 
     // Pin NDK to match the one that built the bundled OTP runtime.
@@ -41,7 +41,7 @@ android {
     ndkVersion = '27.2.12479018'
 
     defaultConfig {
-        applicationId "com.example.lunchquest"
+        applicationId "com.lunchquest.app"
         minSdk 28
         targetSdk 35
         versionCode 1

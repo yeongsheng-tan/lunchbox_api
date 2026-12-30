@@ -1,4 +1,4 @@
-package com.example.lunchquest
+package com.lunchquest.app
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box

@@ -1,4 +1,4 @@
-package com.example.lunchquest
+package com.lunchquest.app
 
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.graphics.Color

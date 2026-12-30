@@ -1,4 +1,4 @@
-package com.example.lunchquest
+package com.lunchquest.app
 
 /**
  * Decides whether a controlled text field adopts the value a render carries.

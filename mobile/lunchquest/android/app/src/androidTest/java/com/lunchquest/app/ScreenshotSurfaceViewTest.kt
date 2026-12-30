@@ -1,4 +1,4 @@
-package com.example.lunchquest
+package com.lunchquest.app
 
 import android.graphics.BitmapFactory
 import android.view.SurfaceHolder

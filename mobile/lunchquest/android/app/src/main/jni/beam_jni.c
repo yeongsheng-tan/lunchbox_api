@@ -4,7 +4,7 @@
 #include <jni.h>
 #include "mob_beam.h"
 
-#define BRIDGE_CLASS  "com/example/lunchquest/MobBridge"
+#define BRIDGE_CLASS  "com/lunchquest/app/MobBridge"
 #define APP_MODULE    "lunchquest"
 
 JavaVM* g_jvm      = NULL;
@@ -19,12 +19,12 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved) {
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MainActivity_nativeSetActivity(JNIEnv* env, jobject thiz, jobject activity) {
+Java_com_lunchquest_app_MainActivity_nativeSetActivity(JNIEnv* env, jobject thiz, jobject activity) {
     mob_init_bridge(env, activity);
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MainActivity_nativeStartBeam(JNIEnv* env, jobject thiz) {
+Java_com_lunchquest_app_MainActivity_nativeStartBeam(JNIEnv* env, jobject thiz) {
     mob_start_beam(APP_MODULE);
 }
 
@@ -34,7 +34,7 @@ Java_com_example_lunchquest_MainActivity_nativeStartBeam(JNIEnv* env, jobject th
 extern void mob_send_orientation_changed(const char* orient);
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MainActivity_nativeNotifyOrientation(JNIEnv* env, jobject thiz, jstring orient) {
+Java_com_lunchquest_app_MainActivity_nativeNotifyOrientation(JNIEnv* env, jobject thiz, jstring orient) {
     const char* utf8 = (*env)->GetStringUTFChars(env, orient, NULL);
     mob_send_orientation_changed(utf8);
     (*env)->ReleaseStringUTFChars(env, orient, utf8);
@@ -44,7 +44,7 @@ Java_com_example_lunchquest_MainActivity_nativeNotifyOrientation(JNIEnv* env, jo
 // Mob.Device :app event name ("did_become_active", ...). mob_send_app_lifecycle
 // is exported by mob_nif.zig (mob >= 0.9.6) and ignores unknown names.
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MainActivity_nativeNotifyAppLifecycle(JNIEnv* env, jobject thiz, jstring event) {
+Java_com_lunchquest_app_MainActivity_nativeNotifyAppLifecycle(JNIEnv* env, jobject thiz, jstring event) {
     if (!event) return;
     const char* utf8 = (*env)->GetStringUTFChars(env, event, NULL);
     if (utf8) {
@@ -61,7 +61,7 @@ extern void mob_send_connectivity_changed(int online, const char* transport, int
     int validated);
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MainActivity_nativeNotifyConnectivity(JNIEnv* env, jobject thiz,
+Java_com_lunchquest_app_MainActivity_nativeNotifyConnectivity(JNIEnv* env, jobject thiz,
     jboolean online, jstring transport, jboolean expensive, jboolean validated) {
     // utf8 is NULL if transport is null OR GetStringUTFChars failed (OOM); pass
     // "none" in that case and only release what we actually acquired.
@@ -73,7 +73,7 @@ Java_com_example_lunchquest_MainActivity_nativeNotifyConnectivity(JNIEnv* env, j
 
 // Called from MobBridge.nativeSendTap(handle) in Kotlin when a button is tapped.
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeSendTap(JNIEnv* env, jclass cls, jint handle) {
+Java_com_lunchquest_app_MobBridge_nativeSendTap(JNIEnv* env, jclass cls, jint handle) {
     mob_send_tap((int)handle);
 }
 
@@ -81,7 +81,7 @@ Java_com_example_lunchquest_MobBridge_nativeSendTap(JNIEnv* env, jclass cls, jin
 // declares on_press_in / on_press_out (MOB-380). Identity-tolerant, because the
 // press re-renders the node before the finger lifts; plain taps stay strict.
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeSendPressTap(JNIEnv* env, jclass cls, jint handle) {
+Java_com_lunchquest_app_MobBridge_nativeSendPressTap(JNIEnv* env, jclass cls, jint handle) {
     mob_send_press_tap((int)handle);
 }
 
@@ -90,12 +90,12 @@ Java_com_example_lunchquest_MobBridge_nativeSendPressTap(JNIEnv* env, jclass cls
 // Kotlin path to them, so `on_long_press` and `on_double_tap` were registered by
 // the renderer, carried in the JSON, and then silently never fired (MOB-138).
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeSendLongPress(JNIEnv* env, jclass cls, jint handle) {
+Java_com_lunchquest_app_MobBridge_nativeSendLongPress(JNIEnv* env, jclass cls, jint handle) {
     mob_send_long_press((int)handle);
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeSendDoubleTap(JNIEnv* env, jclass cls, jint handle) {
+Java_com_lunchquest_app_MobBridge_nativeSendDoubleTap(JNIEnv* env, jclass cls, jint handle) {
     mob_send_double_tap((int)handle);
 }
 
@@ -103,13 +103,13 @@ Java_com_example_lunchquest_MobBridge_nativeSendDoubleTap(JNIEnv* env, jclass cl
 // touch-down and sends {:press_in, tag}; it returns the token End delivers
 // {:press_out, tag} from, or -1 when there is no press_out to deliver.
 JNIEXPORT jint JNICALL
-Java_com_example_lunchquest_MobBridge_nativePressBegin(JNIEnv* env, jclass cls, jint in_handle,
+Java_com_lunchquest_app_MobBridge_nativePressBegin(JNIEnv* env, jclass cls, jint in_handle,
                                                    jint out_handle) {
     return (jint)mob_press_begin((int)in_handle, (int)out_handle);
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativePressEnd(JNIEnv* env, jclass cls, jint token) {
+Java_com_lunchquest_app_MobBridge_nativePressEnd(JNIEnv* env, jclass cls, jint token) {
     mob_press_end((int)token);
 }
 
@@ -117,7 +117,7 @@ Java_com_example_lunchquest_MobBridge_nativePressEnd(JNIEnv* env, jclass cls, ji
 // %{phase: :down}}, returning the token Move and End send from (-1: nothing
 // sent). Move is throttled per pointer natively; End sends :up or :cancel once.
 JNIEXPORT jint JNICALL
-Java_com_example_lunchquest_MobBridge_nativeTouchDown(JNIEnv* env, jclass cls, jint handle,
+Java_com_lunchquest_app_MobBridge_nativeTouchDown(JNIEnv* env, jclass cls, jint handle,
                                                   jlong pointer_id, jdouble x, jdouble y,
                                                   jdouble w, jdouble h, jlong ts,
                                                   jint move_throttle_ms, jdouble move_delta) {
@@ -126,13 +126,13 @@ Java_com_example_lunchquest_MobBridge_nativeTouchDown(JNIEnv* env, jclass cls, j
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeTouchMove(JNIEnv* env, jclass cls, jint token, jdouble x,
+Java_com_lunchquest_app_MobBridge_nativeTouchMove(JNIEnv* env, jclass cls, jint token, jdouble x,
                                                   jdouble y, jdouble w, jdouble h, jlong ts) {
     mob_touch_move((int)token, x, y, w, h, (int64_t)ts);
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeTouchEnd(JNIEnv* env, jclass cls, jint token,
+Java_com_lunchquest_app_MobBridge_nativeTouchEnd(JNIEnv* env, jclass cls, jint token,
                                                  jboolean cancelled, jdouble x, jdouble y,
                                                  jdouble w, jdouble h, jlong ts) {
     mob_touch_end((int)token, cancelled ? 1 : 0, x, y, w, h, (int64_t)ts);
@@ -143,7 +143,7 @@ Java_com_example_lunchquest_MobBridge_nativeTouchEnd(JNIEnv* env, jclass cls, ji
 // the four fixed senders emit {:swipe_left, tag} and friends. A node can
 // declare both and iOS delivers both, so Kotlin calls both.
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeSendSwipe(JNIEnv* env, jclass cls, jint handle,
+Java_com_lunchquest_app_MobBridge_nativeSendSwipe(JNIEnv* env, jclass cls, jint handle,
                                                   jstring direction) {
     const char* dir = (*env)->GetStringUTFChars(env, direction, NULL);
     if (dir == NULL) return;
@@ -152,22 +152,22 @@ Java_com_example_lunchquest_MobBridge_nativeSendSwipe(JNIEnv* env, jclass cls, j
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeSendSwipeLeft(JNIEnv* env, jclass cls, jint handle) {
+Java_com_lunchquest_app_MobBridge_nativeSendSwipeLeft(JNIEnv* env, jclass cls, jint handle) {
     mob_send_swipe_left((int)handle);
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeSendSwipeRight(JNIEnv* env, jclass cls, jint handle) {
+Java_com_lunchquest_app_MobBridge_nativeSendSwipeRight(JNIEnv* env, jclass cls, jint handle) {
     mob_send_swipe_right((int)handle);
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeSendSwipeUp(JNIEnv* env, jclass cls, jint handle) {
+Java_com_lunchquest_app_MobBridge_nativeSendSwipeUp(JNIEnv* env, jclass cls, jint handle) {
     mob_send_swipe_up((int)handle);
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeSendSwipeDown(JNIEnv* env, jclass cls, jint handle) {
+Java_com_lunchquest_app_MobBridge_nativeSendSwipeDown(JNIEnv* env, jclass cls, jint handle) {
     mob_send_swipe_down((int)handle);
 }
 
@@ -178,7 +178,7 @@ Java_com_example_lunchquest_MobBridge_nativeSendSwipeDown(JNIEnv* env, jclass cl
 // calls mob_set_throttle_config (see nativeSetThrottleConfig below), and the
 // compiled-in defaults apply only where a handler asked for nothing (MOB-134).
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeSendScroll(JNIEnv* env, jclass cls, jint handle,
+Java_com_lunchquest_app_MobBridge_nativeSendScroll(JNIEnv* env, jclass cls, jint handle,
                                                    jdouble x, jdouble y, jdouble dx, jdouble dy,
                                                    jdouble vx, jdouble vy, jstring phase) {
     const char* ph = (*env)->GetStringUTFChars(env, phase, NULL);
@@ -189,27 +189,27 @@ Java_com_example_lunchquest_MobBridge_nativeSendScroll(JNIEnv* env, jclass cls, 
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeSendScrollBegan(JNIEnv* env, jclass cls, jint handle) {
+Java_com_lunchquest_app_MobBridge_nativeSendScrollBegan(JNIEnv* env, jclass cls, jint handle) {
     mob_send_scroll_began((int)handle);
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeSendScrollEnded(JNIEnv* env, jclass cls, jint handle) {
+Java_com_lunchquest_app_MobBridge_nativeSendScrollEnded(JNIEnv* env, jclass cls, jint handle) {
     mob_send_scroll_ended((int)handle);
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeSendScrollSettled(JNIEnv* env, jclass cls, jint handle) {
+Java_com_lunchquest_app_MobBridge_nativeSendScrollSettled(JNIEnv* env, jclass cls, jint handle) {
     mob_send_scroll_settled((int)handle);
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeSendTopReached(JNIEnv* env, jclass cls, jint handle) {
+Java_com_lunchquest_app_MobBridge_nativeSendTopReached(JNIEnv* env, jclass cls, jint handle) {
     mob_send_top_reached((int)handle);
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeSendScrolledPast(JNIEnv* env, jclass cls, jint handle) {
+Java_com_lunchquest_app_MobBridge_nativeSendScrolledPast(JNIEnv* env, jclass cls, jint handle) {
     mob_send_scrolled_past((int)handle);
 }
 
@@ -218,7 +218,7 @@ Java_com_example_lunchquest_MobBridge_nativeSendScrolledPast(JNIEnv* env, jclass
 // re-registered under a new handle. Resolving against the active table is
 // correct on this platform: nif_set_root swaps before Kotlin composes.
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeSetThrottleConfig(JNIEnv* env, jclass cls, jint handle,
+Java_com_lunchquest_app_MobBridge_nativeSetThrottleConfig(JNIEnv* env, jclass cls, jint handle,
                                                           jint throttle_ms, jint debounce_ms,
                                                           jdouble delta_threshold, jint leading,
                                                           jint trailing) {
@@ -229,7 +229,7 @@ Java_com_example_lunchquest_MobBridge_nativeSetThrottleConfig(JNIEnv* env, jclas
 // Canvas drag. Coordinates arrive already converted to dp by the Kotlin side,
 // matching the canvas's own coordinate space and iOS's points.
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeSendDrag(JNIEnv* env, jclass cls, jint handle,
+Java_com_lunchquest_app_MobBridge_nativeSendDrag(JNIEnv* env, jclass cls, jint handle,
                                                  jdouble x, jdouble y, jdouble dx, jdouble dy,
                                                  jstring phase) {
     const char* ph = (*env)->GetStringUTFChars(env, phase, NULL);
@@ -244,53 +244,53 @@ Java_com_example_lunchquest_MobBridge_nativeSendDrag(JNIEnv* env, jclass cls, ji
 // through the tap sender delivered {:tap, tag} instead, which no screen
 // written to the contract matches (MOB-104).
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeSendDismiss(JNIEnv* env, jclass cls, jint handle) {
+Java_com_lunchquest_app_MobBridge_nativeSendDismiss(JNIEnv* env, jclass cls, jint handle) {
     mob_send_dismiss((int)handle);
 }
 
 // Called from MobBridge.nativeSendChangeStr/Bool/Float when an input widget changes.
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeSendChangeStr(JNIEnv* env, jclass cls, jint handle, jstring value) {
+Java_com_lunchquest_app_MobBridge_nativeSendChangeStr(JNIEnv* env, jclass cls, jint handle, jstring value) {
     const char* utf8 = (*env)->GetStringUTFChars(env, value, NULL);
     mob_send_change_str((int)handle, utf8);
     (*env)->ReleaseStringUTFChars(env, value, utf8);
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeSendChangeBool(JNIEnv* env, jclass cls, jint handle, jboolean value) {
+Java_com_lunchquest_app_MobBridge_nativeSendChangeBool(JNIEnv* env, jclass cls, jint handle, jboolean value) {
     mob_send_change_bool((int)handle, (int)value);
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeSendChangeFloat(JNIEnv* env, jclass cls, jint handle, jfloat value) {
+Java_com_lunchquest_app_MobBridge_nativeSendChangeFloat(JNIEnv* env, jclass cls, jint handle, jfloat value) {
     mob_send_change_float((int)handle, (double)value);
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeSendFocus(JNIEnv* env, jclass cls, jint handle) {
+Java_com_lunchquest_app_MobBridge_nativeSendFocus(JNIEnv* env, jclass cls, jint handle) {
     mob_send_focus((int)handle);
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeSendBlur(JNIEnv* env, jclass cls, jint handle) {
+Java_com_lunchquest_app_MobBridge_nativeSendBlur(JNIEnv* env, jclass cls, jint handle) {
     mob_send_blur((int)handle);
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeSendSubmit(JNIEnv* env, jclass cls, jint handle) {
+Java_com_lunchquest_app_MobBridge_nativeSendSubmit(JNIEnv* env, jclass cls, jint handle) {
     mob_send_submit((int)handle);
 }
 
 // Called from MobBridge.nativeHandleBack() when the Android back gesture fires.
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeHandleBack(JNIEnv* env, jclass cls) {
+Java_com_lunchquest_app_MobBridge_nativeHandleBack(JNIEnv* env, jclass cls) {
     mob_handle_back();
 }
 
 // Called from MobBridge.notifyColorSchemeChanged when MainActivity's
 // onConfigurationChanged sees a uiMode flip. `scheme` is "light" or "dark".
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeNotifyColorScheme(JNIEnv* env, jclass cls,
+Java_com_lunchquest_app_MobBridge_nativeNotifyColorScheme(JNIEnv* env, jclass cls,
     jstring scheme) {
     if (!scheme) return;
     const char* utf8 = (*env)->GetStringUTFChars(env, scheme, NULL);
@@ -305,7 +305,7 @@ Java_com_example_lunchquest_MobBridge_nativeNotifyColorScheme(JNIEnv* env, jclas
 // display, and the window's size in pixels, which mob clips the fold's band to.
 // mob_notify_window_layout_sized is exported by mob_nif.zig (mob >= 0.9.48).
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeNotifyWindowLayout(JNIEnv* env, jclass cls,
+Java_com_lunchquest_app_MobBridge_nativeNotifyWindowLayout(JNIEnv* env, jclass cls,
     jintArray folds, jdouble density, jboolean fills_display, jint window_w, jint window_h) {
     jsize count = folds ? (*env)->GetArrayLength(env, folds) : 0;
     jint* ints = count > 0 ? (*env)->GetIntArrayElements(env, folds, NULL) : NULL;
@@ -318,7 +318,7 @@ Java_com_example_lunchquest_MobBridge_nativeNotifyWindowLayout(JNIEnv* env, jcla
 // height in window dp, or null while none is active. mob_active_division is
 // exported by mob_nif.zig (mob >= 0.9.48).
 JNIEXPORT jdoubleArray JNICALL
-Java_com_example_lunchquest_MobBridge_nativeActiveDivision(JNIEnv* env, jclass cls) {
+Java_com_lunchquest_app_MobBridge_nativeActiveDivision(JNIEnv* env, jclass cls) {
     double frame[4];
     if (!mob_active_division(frame)) return NULL;
     jdoubleArray out = (*env)->NewDoubleArray(env, 4);
@@ -328,7 +328,7 @@ Java_com_example_lunchquest_MobBridge_nativeActiveDivision(JNIEnv* env, jclass c
 
 // Called from MobFold.kt's hinge-angle sensor listener (MOB-635), in degrees.
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeNotifyHingeAngle(JNIEnv* env, jclass cls,
+Java_com_lunchquest_app_MobBridge_nativeNotifyHingeAngle(JNIEnv* env, jclass cls,
     jdouble degrees) {
     mob_notify_hinge_angle(degrees);
 }
@@ -337,7 +337,7 @@ Java_com_example_lunchquest_MobBridge_nativeNotifyHingeAngle(JNIEnv* env, jclass
 // Called from MobBridge when async results are ready.
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeDeliverAtom2(JNIEnv* env, jclass cls,
+Java_com_lunchquest_app_MobBridge_nativeDeliverAtom2(JNIEnv* env, jclass cls,
     jlong pid, jstring a1, jstring a2) {
     const char* ca1 = (*env)->GetStringUTFChars(env, a1, NULL);
     const char* ca2 = (*env)->GetStringUTFChars(env, a2, NULL);
@@ -347,7 +347,7 @@ Java_com_example_lunchquest_MobBridge_nativeDeliverAtom2(JNIEnv* env, jclass cls
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeDeliverAtom3(JNIEnv* env, jclass cls,
+Java_com_lunchquest_app_MobBridge_nativeDeliverAtom3(JNIEnv* env, jclass cls,
     jlong pid, jstring a1, jstring a2, jstring a3) {
     const char* ca1 = (*env)->GetStringUTFChars(env, a1, NULL);
     const char* ca2 = (*env)->GetStringUTFChars(env, a2, NULL);
@@ -359,7 +359,7 @@ Java_com_example_lunchquest_MobBridge_nativeDeliverAtom3(JNIEnv* env, jclass cls
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeDeliverMotion(JNIEnv* env, jclass cls,
+Java_com_lunchquest_app_MobBridge_nativeDeliverMotion(JNIEnv* env, jclass cls,
     jlong pid, jdouble ax, jdouble ay, jdouble az,
     jdouble gx, jdouble gy, jdouble gz, jlong ts) {
     mob_deliver_motion(pid, ax, ay, az, gx, gy, gz, (long long)ts);
@@ -373,7 +373,7 @@ extern void mob_deliver_motion_mag(jlong pid, double ax, double ay, double az,
                                    long long ts);
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeDeliverMotionMag(JNIEnv* env, jclass cls,
+Java_com_lunchquest_app_MobBridge_nativeDeliverMotionMag(JNIEnv* env, jclass cls,
     jlong pid, jdouble ax, jdouble ay, jdouble az,
     jdouble gx, jdouble gy, jdouble gz,
     jdouble mx, jdouble my, jdouble mz, jdouble heading, jlong ts) {
@@ -382,7 +382,7 @@ Java_com_example_lunchquest_MobBridge_nativeDeliverMotionMag(JNIEnv* env, jclass
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeDeliverFileResult(JNIEnv* env, jclass cls,
+Java_com_lunchquest_app_MobBridge_nativeDeliverFileResult(JNIEnv* env, jclass cls,
     jlong pid, jstring event, jstring sub, jstring json_items) {
     const char* ce  = (*env)->GetStringUTFChars(env, event, NULL);
     const char* cs  = (*env)->GetStringUTFChars(env, sub,   NULL);
@@ -394,7 +394,7 @@ Java_com_example_lunchquest_MobBridge_nativeDeliverFileResult(JNIEnv* env, jclas
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeDeliverPushToken(JNIEnv* env, jclass cls,
+Java_com_lunchquest_app_MobBridge_nativeDeliverPushToken(JNIEnv* env, jclass cls,
     jlong pid, jstring token) {
     const char* ct = (*env)->GetStringUTFChars(env, token, NULL);
     mob_deliver_push_token(pid, ct);
@@ -402,7 +402,7 @@ Java_com_example_lunchquest_MobBridge_nativeDeliverPushToken(JNIEnv* env, jclass
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeDeliverNotification(JNIEnv* env, jclass cls,
+Java_com_lunchquest_app_MobBridge_nativeDeliverNotification(JNIEnv* env, jclass cls,
     jlong pid, jstring json) {
     const char* cj = (*env)->GetStringUTFChars(env, json, NULL);
     mob_deliver_notification(pid, cj);
@@ -410,14 +410,14 @@ Java_com_example_lunchquest_MobBridge_nativeDeliverNotification(JNIEnv* env, jcl
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeDeliverLink(JNIEnv* env, jclass cls, jstring url) {
+Java_com_lunchquest_app_MobBridge_nativeDeliverLink(JNIEnv* env, jclass cls, jstring url) {
     const char* cu = (*env)->GetStringUTFChars(env, url, NULL);
     mob_deliver_link(cu);
     (*env)->ReleaseStringUTFChars(env, url, cu);
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeDeliverWebViewMessage(JNIEnv* env, jclass cls,
+Java_com_lunchquest_app_MobBridge_nativeDeliverWebViewMessage(JNIEnv* env, jclass cls,
     jlong pid, jstring json) {
     const char* cj = (*env)->GetStringUTFChars(env, json, NULL);
     mob_deliver_webview_message(pid, cj);
@@ -425,7 +425,7 @@ Java_com_example_lunchquest_MobBridge_nativeDeliverWebViewMessage(JNIEnv* env, j
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeDeliverWebViewBlocked(JNIEnv* env, jclass cls,
+Java_com_lunchquest_app_MobBridge_nativeDeliverWebViewBlocked(JNIEnv* env, jclass cls,
     jlong pid, jstring url) {
     const char* cu = (*env)->GetStringUTFChars(env, url, NULL);
     mob_deliver_webview_blocked(pid, cu);
@@ -433,7 +433,7 @@ Java_com_example_lunchquest_MobBridge_nativeDeliverWebViewBlocked(JNIEnv* env, j
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeDeliverAlertAction(JNIEnv* env, jclass cls,
+Java_com_lunchquest_app_MobBridge_nativeDeliverAlertAction(JNIEnv* env, jclass cls,
     jstring action) {
     const char* ca = (*env)->GetStringUTFChars(env, action, NULL);
     mob_deliver_alert_action(ca);
@@ -447,7 +447,7 @@ Java_com_example_lunchquest_MobBridge_nativeDeliverAlertAction(JNIEnv* env, jcla
 extern void mob_deliver_alert_answer(jlong owner, jlong id, const char *action);
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeDeliverAlertAnswer(JNIEnv* env, jclass cls,
+Java_com_lunchquest_app_MobBridge_nativeDeliverAlertAnswer(JNIEnv* env, jclass cls,
     jlong owner, jlong id, jstring action) {
     const char* ca = action ? (*env)->GetStringUTFChars(env, action, NULL) : NULL;
     mob_deliver_alert_answer(owner, id, ca);
@@ -455,7 +455,7 @@ Java_com_example_lunchquest_MobBridge_nativeDeliverAlertAnswer(JNIEnv* env, jcla
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeDeliverComponentEvent(JNIEnv* env, jclass cls,
+Java_com_lunchquest_app_MobBridge_nativeDeliverComponentEvent(JNIEnv* env, jclass cls,
     jint handle, jstring event, jstring payload_json) {
     const char* ce = (*env)->GetStringUTFChars(env, event,        NULL);
     const char* cj = (*env)->GetStringUTFChars(env, payload_json, NULL);
@@ -469,7 +469,7 @@ Java_com_example_lunchquest_MobBridge_nativeDeliverComponentEvent(JNIEnv* env, j
 // See lib/mob/peripheral/vendor_usb.ex for the public message envelope shape.
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeDeliverVendorUsbDevices(JNIEnv* env, jclass cls,
+Java_com_lunchquest_app_MobBridge_nativeDeliverVendorUsbDevices(JNIEnv* env, jclass cls,
     jlong pid, jstring json) {
     const char* cj = (*env)->GetStringUTFChars(env, json, NULL);
     mob_deliver_vendor_usb_devices(pid, cj);
@@ -477,7 +477,7 @@ Java_com_example_lunchquest_MobBridge_nativeDeliverVendorUsbDevices(JNIEnv* env,
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeDeliverVendorUsbPermission(JNIEnv* env, jclass cls,
+Java_com_lunchquest_app_MobBridge_nativeDeliverVendorUsbPermission(JNIEnv* env, jclass cls,
     jlong pid, jboolean granted, jstring device_json) {
     const char* cj = (*env)->GetStringUTFChars(env, device_json, NULL);
     mob_deliver_vendor_usb_permission(pid, granted ? 1 : 0, cj);
@@ -485,7 +485,7 @@ Java_com_example_lunchquest_MobBridge_nativeDeliverVendorUsbPermission(JNIEnv* e
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeDeliverVendorUsbOpened(JNIEnv* env, jclass cls,
+Java_com_lunchquest_app_MobBridge_nativeDeliverVendorUsbOpened(JNIEnv* env, jclass cls,
     jlong pid, jint session_id, jstring device_json) {
     const char* cj = (*env)->GetStringUTFChars(env, device_json, NULL);
     mob_deliver_vendor_usb_opened(pid, (int)session_id, cj);
@@ -493,7 +493,7 @@ Java_com_example_lunchquest_MobBridge_nativeDeliverVendorUsbOpened(JNIEnv* env, 
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeDeliverVendorUsbData(JNIEnv* env, jclass cls,
+Java_com_lunchquest_app_MobBridge_nativeDeliverVendorUsbData(JNIEnv* env, jclass cls,
     jlong pid, jint session_id, jbyteArray bytes, jint len) {
     if (!bytes || len <= 0) {
         mob_deliver_vendor_usb_data(pid, (int)session_id, NULL, 0);
@@ -507,13 +507,13 @@ Java_com_example_lunchquest_MobBridge_nativeDeliverVendorUsbData(JNIEnv* env, jc
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeDeliverVendorUsbWriteComplete(JNIEnv* env, jclass cls,
+Java_com_lunchquest_app_MobBridge_nativeDeliverVendorUsbWriteComplete(JNIEnv* env, jclass cls,
     jlong pid, jint session_id, jint bytes_written) {
     mob_deliver_vendor_usb_write_complete(pid, (int)session_id, (int)bytes_written);
 }
 
 JNIEXPORT void JNICALL
-Java_com_example_lunchquest_MobBridge_nativeDeliverVendorUsbEvent(JNIEnv* env, jclass cls,
+Java_com_lunchquest_app_MobBridge_nativeDeliverVendorUsbEvent(JNIEnv* env, jclass cls,
     jlong pid, jint session_id, jstring tag, jstring reason) {
     const char* ct = (*env)->GetStringUTFChars(env, tag, NULL);
     const char* cr = reason ? (*env)->GetStringUTFChars(env, reason, NULL) : NULL;

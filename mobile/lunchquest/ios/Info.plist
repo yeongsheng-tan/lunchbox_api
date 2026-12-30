@@ -4,7 +4,7 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key>
-    <string>com.example.lunchquest</string>
+    <string>com.lunchquest.app</string>
     <key>CFBundleName</key>
     <string>Lunchquest</string>
     <key>CFBundleExecutable</key>

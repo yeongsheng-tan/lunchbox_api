@@ -68,6 +68,12 @@ xcrun simctl shutdown "iPhone 17"
 $ANDROID_HOME/platform-tools/adb emu kill
 ```
 
+## App ID
+
+`com.lunchquest.app` on iOS and Android. It can't change once the app is published. On Android it is also the Kotlin package and part of the function names in `beam_jni.c`: change them together, or the app crashes at start.
+
+Publishing steps: `deps/mob/guides/publishing.md`.
+
 ## Configuration (read at build time)
 
 | Variable | Default |
