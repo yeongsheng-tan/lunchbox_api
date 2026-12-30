@@ -4,8 +4,8 @@ defmodule Lunchquest.MixProject do
   def project do
     [
       app: :lunchquest,
-      version: "0.1.0",
-      elixir: "~> 1.18",
+      version: "0.3.0",
+      elixir: "~> 1.20.5",
       start_permanent: false,
       deps: deps(),
       aliases: aliases(),
