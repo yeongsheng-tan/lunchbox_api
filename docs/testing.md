@@ -125,6 +125,16 @@ mix mob.deploy --android && mix run --no-start e2e/account_flow.exs android
 mix mob.deploy --ios     && mix run --no-start e2e/account_flow.exs ios
 ```
 
+Is a simulator already holding a production build you want to keep? Test on a second one, so yours keeps its build and sign-in:
+
+```bash
+xcrun simctl create "Lunchquest E2E" "iPhone 17" && xcrun simctl boot "Lunchquest E2E"
+mix mob.devices                                         # shows its id
+mix mob.deploy --native --device <id>
+mix run --no-start e2e/account_flow.exs ios <id>
+xcrun simctl shutdown "Lunchquest E2E" && xcrun simctl delete "Lunchquest E2E"
+```
+
 Starting devices, and the first `--native` build, are in the [app's README](../mobile/lunchquest/README.md#test-against-the-local-api).
 
 Each step prints `ok`. On a failure it prints `FAIL` with the step and what the app was showing, and exits with 1.

@@ -1,6 +1,8 @@
 # End-to-end test: drives the running app on a simulator or emulator against the local API.
 #
-#     mix run --no-start e2e/account_flow.exs [ios|android]
+#     mix run --no-start e2e/account_flow.exs ios|android [device id]
+#
+# With several devices running, pass the id from `mix mob.devices`.
 #
 # Signs up, verifies the email, packs and eats a food, signs out, resets the password and
 # deletes the account again. Reads codes from the API's dev mailbox. Exits with 1 on failure.
@@ -11,8 +13,8 @@ defmodule E2E do
   @password "correct horse battery"
   @new_password "another long password"
 
-  def run(platform) do
-    node = connect(platform)
+  def run(platform, device) do
+    node = connect(platform, device)
     Process.put(:node, node)
 
     # Never run this against production: it creates and deletes an account.
@@ -83,23 +85,23 @@ defmodule E2E do
     IO.puts("All passed on #{platform}.")
   end
 
-  defp connect(platform) do
+  defp connect(platform, device) do
     {:ok, _} = Node.start(:"e2e_#{platform}@127.0.0.1", :longnames)
     Node.set_cookie(MobDev.DistCookie.for_project!())
 
     # A freshly deployed app takes a few seconds to show up.
-    until(fn -> node_name(platform) end) ||
+    until(fn -> node_name(platform, device) end) ||
       abort("no running app found. Start a device and run `mix mob.deploy --#{platform}`.")
 
-    node = :"#{node_name(platform)}@127.0.0.1"
+    node = :"#{node_name(platform, device)}@127.0.0.1"
     until(fn -> Node.connect(node) == true end) || abort("can't connect to #{node}")
     node
   end
 
-  defp node_name(platform) do
+  defp node_name(platform, device) do
     with {:ok, names} <- :erl_epmd.names({127, 0, 0, 1}) do
       Enum.find_value(names, fn {name, _port} ->
-        if List.starts_with?(name, ~c"lunchquest_#{platform}"), do: name
+        if List.starts_with?(name, ~c"lunchquest_#{platform}_#{device}"), do: name
       end)
     end
   end
@@ -166,6 +168,11 @@ defmodule E2E do
 end
 
 case System.argv() do
-  [platform] when platform in ["ios", "android"] -> E2E.run(platform)
-  _ -> IO.puts("Usage: mix run --no-start e2e/account_flow.exs ios|android") && System.halt(1)
+  [platform | device] when platform in ["ios", "android"] and length(device) < 2 ->
+    # Node names spell the id emulator-5554 as emulator_5554
+    E2E.run(platform, device |> Enum.join() |> String.downcase() |> String.replace("-", "_"))
+
+  _ ->
+    IO.puts("Usage: mix run --no-start e2e/account_flow.exs ios|android [device id]")
+    System.halt(1)
 end
