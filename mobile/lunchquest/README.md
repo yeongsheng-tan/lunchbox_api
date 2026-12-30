@@ -12,7 +12,7 @@ No passwords, and no separate sign-up:
 2. The API emails a link and a code. Both work once, for 5 minutes, and only together with that secret, so only on this phone.
 3. The link opens a web page whose button opens the app (`lunchquest://sign-in#CODE`). Reading the email on another device? Type the code instead.
 
-"Send another email" keeps the secret, so the first email still works too. "Sign out on all devices", under Quests, is for a lost phone.
+"Send another email" keeps the secret, so the first email still works too. "Sign out on all devices", under Quests, is for a lost phone. The server signs you out after 3 days.
 
 The `lunchquest://` scheme is set in `mob.exs`. After changing it, build with `--native`.
 

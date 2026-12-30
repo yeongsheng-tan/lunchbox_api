@@ -121,6 +121,8 @@ gigalixir ps:migrate
 
 Migrate as soon as the new version is healthy: until then, anything that needs a new table or column fails (`does not exist` in the logs).
 
+**The release that shortens sessions from 60 to 3 days** needs no migration. As soon as it runs, everybody who signed in more than 3 days ago has to sign in again. More sign-ins also mean more mails: each costs one of the 300 a day.
+
 **The release that removes passwords** (migration `20261230010000`):
 
 - Until it has migrated, asking for a sign-in link answers 204 but sends nothing. Users who are signed in don't notice.

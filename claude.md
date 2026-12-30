@@ -59,7 +59,7 @@ No passwords. The app makes a random `verifier`, keeps it, and sends only its SH
 - `DELETE /api/v1/sessions` - Sign out on all devices
 - `DELETE /api/v1/users/me` - Delete the account with its foods and tokens
 - `GET /sign-in#CODE` - The page the emailed link opens; hands over to the app with `lunchquest://sign-in#CODE`. Never uses the code itself, since link scanners open it too
-- Everything else under `/api/v1` needs `Authorization: Bearer <token>`; tokens last 60 days
+- Everything else under `/api/v1` needs `Authorization: Bearer <token>`; tokens last 3 days from signing in, however much they are used
 - Tokens are 256 random bits stored as SHA-256, emailed codes as HMAC-SHA-256 keyed with `secret_key_base`. No RSA/ECC signatures (RS256/ES256/EdDSA JWTs, passkeys), which quantum computers break
 - `BASIC_AUTH_USERNAME` / `BASIC_AUTH_PASSWORD` only protect the dev/test LiveDashboard and `/dev/mailbox`, which shows mail "sent" in dev (JSON: `/dev/mailbox/json`)
 - Test by hand with HTTPie: `http -A bearer -a <token> :4000/api/v1/foods`

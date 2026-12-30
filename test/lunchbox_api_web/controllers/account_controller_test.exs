@@ -167,12 +167,14 @@ defmodule LunchboxApiWeb.AccountControllerTest do
     assert sign_in(code, phone).status == 201
   end
 
-  test "a session lasts 60 days, and signing in again clears out the expired ones" do
+  test "a session lasts 3 days, as the docs say, and signing in again clears out the expired ones" do
+    assert File.read!("claude.md") =~ "tokens last 3 days"
+    assert File.read!("mobile/lunchquest/README.md") =~ "signs you out after 3 days"
     user = user_fixture()
     {:ok, token} = Accounts.create_token(user)
-    age(UserToken, 60 * 86_400 - 30)
+    age(UserToken, 3 * 86_400 - 30)
     assert foods(token).status == 200
-    age(UserToken, 60 * 86_400 + 1)
+    age(UserToken, 3 * 86_400 + 1)
     assert foods(token).status == 401
 
     {:ok, _new} = Accounts.create_token(user)

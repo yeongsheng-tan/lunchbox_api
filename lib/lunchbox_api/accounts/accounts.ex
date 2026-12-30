@@ -22,7 +22,7 @@ defmodule LunchboxApi.Accounts do
   alias LunchboxApi.{Mailer, Repo}
 
   @token_bytes 32
-  @token_days 60
+  @token_days 3
   @code_minutes 5
   @max_guesses 5
   @max_codes_per_email 3
