@@ -57,9 +57,10 @@ defmodule E2E do
     end)
 
     step("a packed food is saved, and eating it earns XP", fn ->
-      type(:draft, "Ramen")
+      # Spaces around it go, also wide ones.
+      type(:draft, "\u3000牛肉 ramen ")
       tap(:add)
-      until(fn -> match?([%{"name" => "Ramen", "status" => "packed"}], assigns().foods) end)
+      until(fn -> match?([%{"name" => "牛肉 ramen", "status" => "packed"}], assigns().foods) end)
       [%{"id" => id}] = assigns().foods
       xp = assigns().progress.xp
       tap({:set_status, id, "eaten"})
@@ -72,7 +73,7 @@ defmodule E2E do
 
       until(fn ->
         screen() == HomeScreen and assigns().progress.xp == xp and
-          match?([%{"name" => "Ramen", "status" => "eaten"}], assigns().foods)
+          match?([%{"name" => "牛肉 ramen", "status" => "eaten"}], assigns().foods)
       end)
     end)
 

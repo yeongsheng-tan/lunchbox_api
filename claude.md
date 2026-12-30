@@ -1,15 +1,17 @@
 # LunchboxAPI - Claude Knowledge Base
 
 ## Project Overview
-LunchboxAPI is a Phoenix-based REST API application for managing food items. It's designed to work with both CockroachDB (for production) and PostgreSQL (for development/testing), demonstrating a flexible database approach.
+LunchboxAPI is a Phoenix-based REST API application for managing food items. It runs on PostgreSQL everywhere, also in production. CockroachDB was the original target; nothing runs on it today (ADR 2).
+
+How it is built, with diagrams: `arc42-architecture.md`. Why: `docs/adr/`. **Before changing something a decision covers, read it; when a decision changes, add a new ADR.**
 
 ## Key Technologies
 - **Framework**: Phoenix 1.8 (Elixir web framework)
 - **Language**: Elixir 1.20.5
-- **Database**: PostgreSQL (dev/test), CockroachDB (production)
+- **Database**: PostgreSQL
 - **ORM**: Ecto with SQL adapter
 - **Authentication**: Passwordless: emailed link or code, then per-user bearer tokens (dev dashboard and mailbox: HTTP Basic Auth)
-- **Development Environment**: Devbox with Node.js 22.14.0
+- **Development Environment**: Devbox with Node.js 26
 - **Deployment**: Gigalixir (cloud platform)
 
 ## Project Structure
@@ -27,7 +29,7 @@ LunchboxAPI is a Phoenix-based REST API application for managing food items. It'
 - `accounts.ex` - Email a sign-in code, exchange it for a token, check/delete tokens
 - `login_code.ex` - Pending sign-ins: email, hash of the phone's secret, hash of the code, guesses
 - `code_email.ex` - The email with the sign-in link and code, sent by `LunchboxApi.Mailer` (Swoosh)
-- `login_limiter.ex` - Per 5 minutes: 3 codes per email, 100 mails in total; per day: 150 mails to addresses without an account
+- `login_limiter.ex` - Per 5 minutes: 3 codes per email, 100 mails in total; per day: 10 mails per email, 150 to addresses without an account
 
 ### Web Layer (`lib/lunchbox_api_web/`)
 - `router.ex` - Route definitions with authentication pipelines
@@ -72,7 +74,7 @@ No passwords. The app makes a random `verifier`, keeps it, and sends only its SH
 - `DELETE /api/v1/foods/:id` - Delete food
 
 ### Utility Endpoints
-- `GET /api/v1/time_now` - Returns dummy time string (for testing)
+- `GET /api/v1/time_now` - Returns the current time in Singapore
 
 ## Development Workflow
 
@@ -132,7 +134,7 @@ mix ecto.reset    # Drop and recreate
 - `config/config.exs` - Base configuration
 - `config/dev.exs` - Development (PostgreSQL)
 - `config/test.exs` - Testing (PostgreSQL with sandbox)
-- `config/prod.exs` - Production (CockroachDB/PostgreSQL)
+- `config/prod.exs` - Production (PostgreSQL)
 
 ### Production Settings (`config/runtime.exs`)
 - `DATABASE_SSL_HOST` - Required; the `*.db.gigalixir.net` name (`gigalixir pg`) the database certificate must carry. It is checked against `priv/cert/gigalixir_ca.pem`
@@ -180,7 +182,7 @@ end
 - Environment-based configuration
 - Git-based deployment
 
-### CockroachDB Cluster (Alternative)
+### CockroachDB Cluster (unproven, kept for history)
 - 3-node cluster setup for high availability
 - Insecure mode for development
 - Admin UI on port 8080
@@ -220,7 +222,7 @@ end
 
 ## Key Learning Points
 
-1. **Flexible Database Support**: Code works with both PostgreSQL and CockroachDB
+1. **Database**: PostgreSQL. CockroachDB is untested
 2. **Environment-Driven Configuration**: Heavy use of environment variables
 3. **Phoenix Context Pattern**: Clear separation of concerns
 4. **Test-Driven Development**: Comprehensive test coverage

@@ -3,7 +3,7 @@ defmodule Lunchquest.Progress do
   Game rules: XP, levels, streaks, daily quests, badges. Pure; the screen persists the map.
 
   Built to bring people back without punishing them: one missed day never breaks
-  a streak, nothing is ever taken away, and XP stops after 10 packs/eats a day.
+  a streak, XP and badges are never taken away, and XP stops after 10 packs/eats a day.
   """
 
   @xp %{pack: 10, eat: 20}

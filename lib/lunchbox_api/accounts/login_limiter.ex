@@ -18,6 +18,14 @@ defmodule LunchboxApi.Accounts.LoginLimiter do
   @doc "Like `allow?/2`, but counts for the whole day (UTC)."
   def allow_daily?(key, max), do: allow?({:daily, Date.utc_today(), key}, max)
 
+  @doc "Whether `allow_daily?/2` would return true, without counting."
+  def daily_left?(key, max) do
+    case :ets.lookup(__MODULE__, {:daily, Date.utc_today(), key}) do
+      [{_key, count}] -> count < max
+      [] -> true
+    end
+  end
+
   @impl true
   def init(_) do
     :ets.new(__MODULE__, [:named_table, :public, write_concurrency: true])

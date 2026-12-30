@@ -58,6 +58,36 @@ defmodule LunchboxApi.LunchboxTest do
       assert_raise Ecto.NoResultsError, fn -> Lunchbox.get_food!(user, food.id) end
     end
 
+    test "names keep their case and any script, without spaces around them", %{user: user} do
+      for {typed, stored} <- [
+            {"  apple Pie ", "apple Pie"},
+            {"\u3000午餐 便當\n", "午餐 便當"},
+            {"🍱 crème brûlée", "🍱 crème brûlée"}
+          ] do
+        assert {:ok, food} = Lunchbox.create_food(user, %{name: typed, status: " packed "})
+        assert {food.name, food.status} == {stored, "packed"}
+        assert Lunchbox.get_food(user, food.id).name == stored
+      end
+
+      assert {:error, _} = Lunchbox.create_food(user, %{name: " \u3000 ", status: "packed"})
+      assert {:error, _} = Lunchbox.create_food(user, %{name: nil, status: nil})
+    end
+
+    test "a status is free text; name and status are at most 255 characters", %{user: user} do
+      fits = String.duplicate("a", 255)
+      assert {:ok, %Food{}} = Lunchbox.create_food(user, %{name: fits, status: fits})
+
+      assert {:error, changeset} =
+               Lunchbox.create_food(user, %{name: fits <> "a", status: fits <> "a"})
+
+      assert Keyword.keys(changeset.errors) |> Enum.sort() == [:name, :status]
+    end
+
+    test "foods from before accounts existed have no owner and stay hidden", %{user: user} do
+      LunchboxApi.Repo.insert!(%Food{name: "old", status: "packed"})
+      assert Lunchbox.list_foods(user) == []
+    end
+
     test "change_food/1 returns a food changeset", %{user: user} do
       food = food_fixture(user)
       assert %Ecto.Changeset{} = Lunchbox.change_food(food)

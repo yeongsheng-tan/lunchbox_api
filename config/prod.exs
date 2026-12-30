@@ -10,12 +10,7 @@ import Config
 # which you should run after static files are built and
 # before starting your production server.
 config :lunchbox_api, LunchboxApiWeb.Endpoint,
-  # shortcut: h2 off to dodge CVE-2026-105659 (bandit <= 1.12.5); drop once fixed bandit on hex
-  http: [
-    ip: {0, 0, 0, 0, 0, 0, 0, 0},
-    port: System.get_env("PORT") || 4000,
-    http_2_options: [enabled: false]
-  ],
+  http: [ip: {0, 0, 0, 0, 0, 0, 0, 0}, port: System.get_env("PORT") || 4000],
   server: true,
   # Logins and tokens must never travel unencrypted; Gigalixir terminates TLS in front of us
   force_ssl: [host: nil, hsts: true, rewrite_on: [:x_forwarded_proto]],

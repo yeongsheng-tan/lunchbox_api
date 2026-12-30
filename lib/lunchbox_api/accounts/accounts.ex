@@ -29,6 +29,7 @@ defmodule LunchboxApi.Accounts do
   @max_mails 100
   # Per day: mail to strangers must leave some of the mail service's 300 a day for users.
   @max_new_addresses 150
+  @max_daily_per_email 10
 
   @doc """
   Emails a sign-in code that works for `sign_in/2` with the verifier behind `challenge`.
@@ -60,7 +61,11 @@ defmodule LunchboxApi.Accounts do
   defp may_mail?(email) do
     known? = Repo.exists?(from u in User, where: u.email == ^email)
 
-    (known? or LoginLimiter.allow_daily?(:new_addresses, @max_new_addresses)) and
+    # Looks before counting: an address past its limit must not use up the one for all new
+    # addresses, and made-up addresses must not fill the memory until midnight.
+    LoginLimiter.daily_left?({:mail, email}, @max_daily_per_email) and
+      (known? or LoginLimiter.allow_daily?(:new_addresses, @max_new_addresses)) and
+      LoginLimiter.allow_daily?({:mail, email}, @max_daily_per_email) and
       LoginLimiter.allow?(:mails, @max_mails)
   end
 

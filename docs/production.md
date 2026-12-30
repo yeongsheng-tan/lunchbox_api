@@ -24,7 +24,7 @@ Never put passwords, SMTP keys, codes or tokens in this repo, a chat or your she
 | `MAIL_FROM` | A sender verified in Brevo |
 | `PUBLIC_HOST` | Optional. The host emailed sign-in links point to. Default: `yellow-grubby-xenopus.gigalixirapp.com` |
 
-Without `DATABASE_SSL_HOST`, the `SMTP_*` settings and `MAIL_FROM`, the app refuses to start. `config:set` restarts the app unless you add `--no-restart`. Values can't be read back.
+Without `DATABASE_SSL_HOST`, the `SMTP_*` settings and `MAIL_FROM`, the app refuses to start. `DATABASE_URL` and `SECRET_KEY_BASE` are not checked: without them the app starts, but signing in fails. `config:set` restarts the app unless you add `--no-restart`. Values can't be read back.
 
 ## 2. Postgres certificate and TLS
 

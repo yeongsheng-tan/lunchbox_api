@@ -35,6 +35,12 @@ defmodule LunchboxApi.ProdConfigTest do
     end
   end
 
+  test "HTTP/2 is on, with a Bandit that has its known HTTP/2 flaws fixed", %{config: config} do
+    refute config[LunchboxApiWeb.Endpoint][:http][:http_2_options][:enabled] == false
+    # CVE-2026-105659 was fixed in 1.13.0, others up to 1.15.0.
+    assert Version.match?(to_string(Application.spec(:bandit, :vsn)), ">= 1.15.0")
+  end
+
   test "plain http is redirected, and emailed links are https", %{config: config} do
     endpoint = config[LunchboxApiWeb.Endpoint]
     # Gigalixir ends TLS in front of the app and says so in this header.

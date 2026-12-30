@@ -22,9 +22,13 @@ The tests are the reference: unlike these docs, they fail when they are wrong.
 | Are the migrations safe to undo? | [`release_test.exs`](../test/lunchbox_api/release_test.exs) |
 | Which app settings must match across iOS, Android and the server? | [`build_settings_test.exs`](../mobile/lunchquest/test/lunchquest/build_settings_test.exs) |
 | What does the app say when something goes wrong? | [`api_test.exs`](../mobile/lunchquest/test/lunchquest/api_test.exs) |
+| How do XP, quests, streaks and badges work? | [`progress_test.exs`](../mobile/lunchquest/test/lunchquest/progress_test.exs) |
+| Do the architecture document and decisions match the code? | [`architecture_docs_test.exs`](../test/lunchbox_api/architecture_docs_test.exs) |
 | What works on a real device? | [`account_flow.exs`](../mobile/lunchquest/e2e/account_flow.exs) |
 
 `api_contract_test.exs` also checks the docs: endpoints and linked files must exist, and the runbook must list every production setting.
+
+How it is all built: [architecture](../arc42-architecture.md). Why: [decisions](adr/README.md).
 
 ## 1. Start Postgres
 
@@ -143,6 +147,8 @@ mix run --no-start e2e/account_flow.exs ios <id>
 xcrun simctl shutdown "Lunchquest E2E" && xcrun simctl delete "Lunchquest E2E"
 ```
 
+All simulators share one folder for the app's Elixir code (`~/.mob/runtime/ios-sim`). So afterwards, deploy the production build to your own simulator again, or it runs the local one at its next start.
+
 Starting devices, and the first `--native` build, are in the [app's README](../mobile/lunchquest/README.md#test-against-the-local-api).
 
 Each step prints `ok`. On a failure it prints `FAIL` with the step and what the app was showing, and exits with 1.
@@ -151,6 +157,7 @@ Each step prints `ok`. On a failure it prints `FAIL` with the step and what the 
 |---|---|
 | `the app points at https://...` | That build uses production, where the test refuses to run. Deploy again without `LUNCHBOX_API_URL` |
 | `sign out in the app first` | Sign out under Quests, or your own session would be used |
+| `Startup Error`, `port ... is already in use`, in the app | Another copy of the app is running on that simulator, such as one with an old app ID. Close it |
 | `no running app found` | Start the device and deploy |
 | `can't read .../dev/mailbox` | Start the local API. Changed `BASIC_AUTH_*`? Set the same values here |
 | `The lunchbox server answered 500` | Open <http://localhost:4000> for the reason. Often "You must restart your server", after `mix.lock` or config changed |

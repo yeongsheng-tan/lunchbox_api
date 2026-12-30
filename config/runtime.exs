@@ -25,7 +25,7 @@ if config_env() == :prod do
       cacertfile: Application.app_dir(:lunchbox_api, "priv/cert/gigalixir_ca.pem"),
       server_name_indication: String.to_charlist(System.fetch_env!("DATABASE_SSL_HOST"))
     ],
-    # Free tier db only allows 1 conn
+    # The free tier allows very few connections
     pool_size: 2
 
   # Without mail nobody can sign in, so refuse to start without it.

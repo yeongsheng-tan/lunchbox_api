@@ -53,6 +53,43 @@ defmodule Lunchquest.ProgressTest do
     assert Enum.all?(Progress.quests(progress, Date.add(@day, 1)), &(&1.done == 0))
   end
 
+  test "eating pays twice as much as packing, each quest pays 30" do
+    # 2 packs, 2 meals and something new: all three quests of this day.
+    progress = play([pack: "a", pack: "b", eat: "a", eat: "b"], @day)
+    assert progress.xp == 2 * 10 + 2 * 20 + 3 * 30
+  end
+
+  test "quests are the same for everyone and change with the date" do
+    titles = fn progress, day -> for quest <- Progress.quests(progress, day), do: quest.title end
+    veteran = play([pack: "a", eat: "a"], Date.add(@day, -1))
+
+    for day <- Date.range(@day, Date.add(@day, 2)),
+        do: assert(titles.(veteran, day) == titles.(Progress.new(), day))
+
+    assert titles.(Progress.new(), @day) == ["Pack 2 foods", "Eat 2 foods", "Pack something new"]
+
+    assert titles.(Progress.new(), Date.add(@day, 1)) ==
+             ["Pack 3 foods", "Eat 1 food", "Pack something new"]
+  end
+
+  test "badges: what each takes, and that a broken streak doesn't take them back" do
+    earned = fn progress -> for b <- Progress.badges(progress), b.earned, do: b.title end
+    assert earned.(Progress.new()) == []
+    assert earned.(play([eat: "a"], @day)) == ["First bite"]
+
+    assert earned.(play(for(n <- 1..10, do: {:pack, "food #{n}"}), @day)) == [
+             "10 different foods"
+           ]
+
+    assert "25 foods eaten" in earned.(play(List.duplicate({:eat, "a"}, 25), @day))
+
+    week = Enum.reduce(0..6, Progress.new(), &play(&2, [pack: "a"], Date.add(@day, &1)))
+    assert earned.(week) == ["3-day streak", "7-day streak"]
+    later = play(week, [pack: "a"], Date.add(@day, 30))
+    assert later.streak == 1
+    assert earned.(later) == ["3-day streak", "7-day streak"]
+  end
+
   test "level boundaries" do
     assert Progress.level(%{xp: 99}) == %{number: 1, xp: 99, needed: 100}
     assert Progress.level(%{xp: 100}) == %{number: 2, xp: 0, needed: 200}

@@ -1,394 +1,420 @@
-# LunchboxAPI - Arc42 Architecture Documentation
+# LunchboxAPI and Lunchquest: Architecture (arc42)
+
+How the system is built. **Why** it is built this way is in the [decision records](docs/adr/README.md). Exact rules and numbers are in the tests: [which test answers what](docs/testing.md#where-to-look-things-up).
+
+`mix test` compares this document with the code: database columns, processes, module names, endpoints and links. The arrows and the text are only as good as their last review, on 2026-12-30.
 
 ## 1. Introduction and Goals
 
 ### 1.1 Requirements Overview
-LunchboxAPI is a REST API service for managing food items with the following key requirements:
-- CRUD operations for food entities
-- Per-user accounts with verified email addresses (HTTP Basic Authentication is deprecated, see ADR-003)
-- Multi-database support (PostgreSQL/CockroachDB)
-- Cloud deployment capability
-- Development environment consistency
+
+- A REST API to manage foods: create, list, change, delete
+- Every user has their own foods, and signs in without a password
+- An app for iOS and Android, Lunchquest, that turns packing and eating them into a game
 
 ### 1.2 Quality Goals
+
 | Priority | Quality Goal | Scenario |
-|----------|-------------|----------|
-| 1 | **Reliability** | API must handle database failures gracefully |
-| 2 | **Portability** | Support both PostgreSQL and CockroachDB |
-| 3 | **Maintainability** | Clear separation of concerns using Phoenix contexts |
-| 4 | **Security** | Users only reach their own foods, with a bearer token |
-| 5 | **Testability** | Comprehensive test coverage with isolated test environment |
+|---|---|---|
+| 1 | **Security** | Users only reach their own foods. A forwarded sign-in email or a stolen database signs nobody in |
+| 2 | **Reliability** | While open, the app keeps showing the last foods, and says what's wrong, when the server can't be reached |
+| 3 | **Maintainability** | A wrong statement about the system fails a test, instead of misleading somebody |
+| 4 | **Testability** | Every rule can be tested without a phone, mail service or production |
+| 5 | **Portability** | The mail provider changes by configuration, the app's server address by a rebuild |
 
 ### 1.3 Stakeholders
-| Role | Contact | Expectations |
-|------|---------|-------------|
-| Developer | Development Team | Clean, maintainable code with good test coverage |
-| DevOps | Operations Team | Easy deployment and monitoring |
-| API Consumer | Client Applications | Reliable, well-documented REST API |
+
+| Role | Expectations |
+|---|---|
+| Developer | Clear code, tests that tell the truth |
+| Operator | Simple deployment, a runbook for problems |
+| App user | Quick sign-in, private data, a game that doesn't nag |
+| API client | A stable, tested interface |
 
 ## 2. Architecture Constraints
 
-### 2.1 Technical Constraints
-- **Platform**: Elixir/OTP ecosystem
-- **Framework**: Phoenix Framework 1.8+
-- **Database**: PostgreSQL (dev/test), CockroachDB (production option)
-- **Authentication**: Per-user bearer tokens (~~HTTP Basic Auth only~~, deprecated)
-- **Deployment**: Gigalixir cloud platform
-
-### 2.2 Organizational Constraints
-- **Development Environment**: Devbox for consistency
-- **Testing**: All features must have test coverage
-- **Configuration**: Environment variable driven
+| Constraint | Consequence |
+|---|---|
+| Elixir on server and phone | [ADR 1](docs/adr/0001-phoenix-framework.md), [ADR 5](docs/adr/0005-mob-for-the-mobile-app.md) |
+| Authentication must be quantum-safe | No JWTs with RSA or elliptic curves, no passkeys: [ADR 7](docs/adr/0007-quantum-safe-authentication.md) |
+| Gigalixir, smallest size | One replica, 2 database connections |
+| Brevo, free plan | 300 mails a day: [ADR 9](docs/adr/0009-mail-limits-in-memory.md) |
+| Devbox | Same tools on every development machine |
 
 ## 3. System Scope and Context
 
-### 3.1 Business Context
-
 ```mermaid
-graph TB
-    Client[API Client] -->|HTTP/JSON| API[LunchboxAPI]
-    API -->|SQL| DB[(Database)]
-    API -->|Auth| Auth[Bearer tokens]
-    
-    subgraph "External Systems"
-        Client
+flowchart LR
+    user([User])
+    subgraph phone [Phone]
+        mail[Mail app and browser]
+        app[Lunchquest app]
     end
-    
-    subgraph "LunchboxAPI System"
-        API
-        Auth
-        DB
-    end
-```
+    other[Other API clients<br/>such as HTTPie]
+    api[LunchboxAPI<br/>on Gigalixir]
+    db[(PostgreSQL<br/>on Gigalixir)]
+    brevo[Brevo<br/>mail service]
 
-### 3.2 Technical Context
-
-```mermaid
-graph TB
-    subgraph "Client Layer"
-        Browser[Web Browser]
-        Mobile[Mobile App]
-        CLI[CLI Tools]
-    end
-    
-    subgraph "API Layer"
-        Phoenix[Phoenix Framework]
-        Router[Router]
-        Controllers[Controllers]
-    end
-    
-    subgraph "Business Layer"
-        Contexts[Phoenix Contexts]
-        Schemas[Ecto Schemas]
-    end
-    
-    subgraph "Data Layer"
-        Ecto[Ecto ORM]
-        PG[(PostgreSQL)]
-        CDB[(CockroachDB)]
-    end
-    
-    Browser --> Phoenix
-    Mobile --> Phoenix
-    CLI --> Phoenix
-    
-    Phoenix --> Router
-    Router --> Controllers
-    Controllers --> Contexts
-    Contexts --> Schemas
-    Schemas --> Ecto
-    Ecto --> PG
-    Ecto --> CDB
+    user --> app
+    user --> mail
+    app -->|"HTTPS, JSON<br/>TLS 1.3, post-quantum"| api
+    other -->|HTTPS, JSON| api
+    api -->|"TLS, pinned authority"| db
+    api -->|"SMTP with STARTTLS"| brevo
+    brevo -->|sign-in link and code| mail
+    mail -->|"opens /sign-in"| api
+    mail -->|"lunchquest://sign-in#CODE"| app
 ```
 
 ## 4. Solution Strategy
 
-### 4.1 Technology Decisions
-| Decision | Rationale |
-|----------|-----------|
-| **Phoenix Framework** | Mature Elixir web framework with excellent performance |
-| **Ecto ORM** | Database abstraction supporting multiple adapters |
-| **Bearer tokens** | Per user, revocable, safe from quantum computers (ADR-004) |
-| ~~**Basic Auth**~~ (deprecated) | Simple, stateless authentication suitable for API |
-| **JSON API** | Standard, widely supported data format |
-| **Devbox** | Reproducible development environments |
-
-### 4.2 Top-level Decomposition
-- **Web Layer**: HTTP handling, routing, authentication
-- **Business Layer**: Domain logic, validation, business rules
-- **Data Layer**: Database operations, schema definitions
+| Goal | Approach | Decision |
+|---|---|---|
+| Nobody else gets in | Emailed codes that only work with a secret on the phone | [ADR 6](docs/adr/0006-passwordless-sign-in-bound-to-the-phone.md) |
+| Sessions can be ended | Random tokens, looked up in the database, for 3 days | [ADR 4](docs/adr/0004-per-user-accounts-with-opaque-tokens.md), [ADR 11](docs/adr/0011-sessions-end-after-three-days.md) |
+| One code base for both phones | Mob: Elixir on the phone, native views | [ADR 5](docs/adr/0005-mob-for-the-mobile-app.md) |
+| Fun without pressure | Game rules on the phone that never punish | [ADR 10](docs/adr/0010-progress-stays-on-the-phone.md) |
+| Knowledge that doesn't go stale | Tests as the reference | [ADR 12](docs/adr/0012-tests-as-the-reference.md) |
 
 ## 5. Building Block View
 
-### 5.1 Level 1: System Overview
+### 5.1 Server
 
 ```mermaid
-graph TB
-    subgraph "LunchboxAPI System"
-        Web[Web Layer<br/>Phoenix Router & Controllers]
-        Business[Business Layer<br/>Contexts & Schemas]
-        Data[Data Layer<br/>Ecto Repository]
+flowchart TB
+    subgraph web [Web layer]
+        router[Router]
+        auth[UserAuth<br/>token to user]
+        account[AccountController]
+        food[FoodController]
+        time[TimeController]
+        page[SignInController<br/>page behind the link]
+        fallback[FallbackController<br/>errors to JSON]
     end
-    
-    Client[API Clients] --> Web
-    Web --> Business
-    Business --> Data
-    Data --> DB[(Database)]
+    subgraph core [Business layer]
+        accounts[Accounts]
+        limiter[LoginLimiter]
+        email[CodeEmail]
+        lunchbox[Lunchbox]
+    end
+    mailer[Mailer] --> smtp[/SMTP/]
+    repo[Repo] --> db[(PostgreSQL)]
+
+    router --> page
+    router -->|/| welcome[PageLive<br/>welcome page]
+    router -->|"signing in: no token"| account
+    router -->|"every other /api/v1 request"| auth
+    auth --> account
+    auth --> food
+    auth --> time
+    auth --> accounts
+    account --> accounts
+    food --> lunchbox
+    account -.-> fallback
+    food -.-> fallback
+    auth -.-> fallback
+    accounts --> limiter
+    accounts --> email
+    accounts --> mailer
+    accounts --> repo
+    lunchbox --> repo
 ```
 
-### 5.2 Level 2: Web Layer Detail
+| Module | Job |
+|---|---|
+| `LunchboxApi.Accounts` | Codes, sessions, deleting accounts |
+| `LunchboxApi.Accounts.LoginLimiter` | Counts mails, in memory |
+| `LunchboxApi.Accounts.CodeEmail` | Text of the sign-in email |
+| `LunchboxApi.Lunchbox` | Foods. Finding, listing and creating take the user. Changing and deleting take a food, so always find it with `get_food(user, id)` first |
+| `LunchboxApiWeb.UserAuth` | Turns a token into a user, or answers 401 |
+| `LunchboxApiWeb.SignInController` | Passes the code from the link on to the app, without using it |
+| `LunchboxApiWeb.FallbackController` | One place for error answers |
+| `LunchboxApi.Release` | Migrations in production |
+
+### 5.2 Data
 
 ```mermaid
-graph TB
-    subgraph "Web Layer (LunchboxApiWeb)"
-        Router[Router<br/>Route definitions & pipelines]
-        FoodController[FoodController<br/>CRUD operations]
-        TimeController[TimeController<br/>Utility endpoints]
-        FallbackController[FallbackController<br/>Error handling]
-        Views[Views<br/>JSON serialization]
-    end
-    
-    Router --> FoodController
-    Router --> TimeController
-    FoodController --> FallbackController
-    TimeController --> FallbackController
-    FoodController --> Views
-    TimeController --> Views
+erDiagram
+    users ||--o{ user_tokens : "signed in with"
+    users |o--o{ foods : owns
+    users {
+        int8 id PK
+        varchar email UK "lower case"
+        timestamp inserted_at
+        timestamp updated_at
+    }
+    user_tokens {
+        int8 id PK
+        int8 user_id FK
+        bytea token_hash UK "SHA-256"
+        timestamp inserted_at "counts the 3 days"
+    }
+    foods {
+        int8 id PK
+        varchar name
+        varchar status "free text, the app uses packed and eaten"
+        timestamp inserted_at
+        timestamp updated_at
+        int8 user_id FK "empty for foods older than accounts"
+    }
+    login_codes {
+        int8 id PK
+        varchar email "may not have an account yet"
+        varchar challenge "SHA-256 of the phone's secret"
+        bytea code_hash "HMAC, keyed with the server's secret"
+        int4 attempts
+        timestamp inserted_at "counts the 5 minutes"
+    }
 ```
 
-### 5.3 Level 2: Business Layer Detail
+Deleting a user deletes their tokens and foods. `login_codes` has no link to a user, because a new address has no account yet. Expired codes are removed when the next code is requested by anybody.
+
+### 5.3 Processes on the server
 
 ```mermaid
-graph TB
-    subgraph "Business Layer (LunchboxApi)"
-        LunchboxContext[Lunchbox Context<br/>Business operations]
-        FoodSchema[Food Schema<br/>Data validation]
-        Repo[Repository<br/>Database interface]
+flowchart TB
+    sup[LunchboxApi.Supervisor<br/>one_for_one]
+    sup --> repo[LunchboxApi.Repo]
+    sup --> telemetry[LunchboxApiWeb.Telemetry]
+    sup --> pubsub[LunchboxApi.PubSub]
+    sup --> limiter[LunchboxApi.Accounts.LoginLimiter<br/>owns the counts]
+    sup --> tasks[LunchboxApi.TaskSupervisor]
+    sup --> endpoint[LunchboxApiWeb.Endpoint]
+    tasks -.->|one per mail| mail[sending a mail]
+```
+
+Mails are sent in the background, so the answer takes equally long with and without an account. The SMTP client retries briefly at most. After that a failed mail is only logged, and mails under way are lost in a restart: the user asks again.
+
+### 5.4 App
+
+```mermaid
+flowchart TB
+    subgraph app [Lunchquest]
+        start[App<br/>picks the first screen]
+        signin[SignInScreen]
+        home[HomeScreen<br/>foods and quests]
+        progress[Progress<br/>game rules]
+        client[Api<br/>HTTP client]
+        session[Session]
     end
-    
-    LunchboxContext --> FoodSchema
-    LunchboxContext --> Repo
-    FoodSchema --> Repo
+    keychain[(Keychain or<br/>Android Keystore)]
+    state[(Mob.State<br/>plain file)]
+    notify[Notifications]
+    server[LunchboxAPI]
+
+    start -->|signed in?| session
+    start --> signin
+    start --> home
+    signin --> client
+    signin --> session
+    home --> client
+    home --> progress
+    home --> session
+    home -->|XP, streak, badges| state
+    home -->|noon reminder| notify
+    client -->|reads the token| session
+    session -->|token, phone's secret| keychain
+    client --> server
 ```
 
 ## 6. Runtime View
 
-### 6.1 API Request Flow
+### 6.1 Signing in
 
 ```mermaid
 sequenceDiagram
-    participant Client
-    participant Router
-    participant Auth as Auth Pipeline
-    participant Controller
-    participant Context
-    participant Repo
-    participant DB as Database
-    
-    Client->>Router: HTTP Request
-    Router->>Auth: Bearer Token Check
-    Auth-->>Router: Auth Success
-    Router->>Controller: Route to Action
-    Controller->>Context: Business Operation
-    Context->>Repo: Database Query
-    Repo->>DB: SQL Query
-    DB-->>Repo: Result Set
-    Repo-->>Context: Ecto Structs
-    Context-->>Controller: Business Result
-    Controller-->>Client: JSON Response
+    actor U as User
+    participant A as App
+    participant S as Server
+    participant D as Database
+    participant M as Mail service
+
+    U->>A: enters email
+    A->>A: makes up a verifier and stores it
+    A->>S: POST /api/v1/login (email, SHA-256 of the verifier)
+    S-->>A: 204, with or without an account
+    A->>U: "We emailed ..."
+    S->>D: stores a hash of the code
+    S->>M: link and code
+    M->>U: email
+    alt opens the link on this phone
+        U->>S: GET /sign-in (the code stays in the browser)
+        S-->>U: page with "Open Lunchquest"
+        U->>A: lunchquest://sign-in#CODE
+    else reads the email elsewhere
+        U->>A: types the code
+    end
+    A->>S: POST /api/v1/session (code, verifier)
+    S->>D: counts the try, then compares
+    S->>D: deletes the codes, creates the user if new, stores the token's hash
+    S-->>A: 201, token
+    A->>A: stores the token, forgets the verifier
 ```
 
-### 6.2 Food Creation Flow
+### 6.2 Life of a code
+
+```mermaid
+stateDiagram-v2
+    [*] --> Valid: emailed
+    Valid --> Valid: wrong guess, up to 4
+    Valid --> Used: right code and verifier
+    Valid --> Blocked: 5th wrong guess
+    Valid --> Expired: 5 minutes
+    Used --> [*]: deleted, with the phone's other codes
+    Blocked --> Expired
+    Expired --> [*]: deleted with the next request
+```
+
+### 6.3 A request with a token
 
 ```mermaid
 sequenceDiagram
-    participant Client
-    participant FoodController
-    participant LunchboxContext
-    participant FoodSchema
-    participant Repo
-    participant DB
-    
-    Client->>FoodController: POST /api/v1/foods
-    FoodController->>LunchboxContext: create_food(params)
-    LunchboxContext->>FoodSchema: changeset(food, params)
-    FoodSchema-->>LunchboxContext: validated changeset
-    LunchboxContext->>Repo: insert(changeset)
-    Repo->>DB: INSERT INTO foods
-    DB-->>Repo: food record
-    Repo-->>LunchboxContext: {:ok, food}
-    LunchboxContext-->>FoodController: {:ok, food}
-    FoodController-->>Client: 201 Created + JSON
+    participant C as Client
+    participant A as UserAuth
+    participant F as FoodController
+    participant L as Lunchbox
+    participant D as Database
+
+    C->>A: GET /api/v1/foods/7 with a bearer token
+    A->>D: user with this token's hash, younger than 3 days?
+    alt no
+        A-->>C: 401. The app forgets the session and asks to sign in
+    else yes
+        A->>F: the request, with its user
+        F->>L: get_food(user, 7)
+        L->>D: food 7 of this user
+        alt not found, or someone else's
+            F-->>C: 404, the same for both
+        else found
+            F-->>C: 200
+        end
+    end
 ```
 
 ## 7. Deployment View
 
-### 7.1 Development Environment
+### 7.1 Production
 
 ```mermaid
-graph TB
-    subgraph "Developer Machine"
-        Devbox[Devbox Environment]
-        Phoenix[Phoenix Server :4000]
-        PG[(PostgreSQL :5432)]
-        Tests[Test Suite]
+flowchart LR
+    app[Lunchquest] -->|HTTPS| proxy
+    subgraph gigalixir [Gigalixir, Google Cloud us-central1]
+        proxy[Load balancer<br/>ends HTTPS]
+        release[One replica<br/>Elixir release]
+        db[(PostgreSQL 'free tier')]
+        proxy -->|plain HTTP| release
+        release -->|"TLS, 2 connections"| db
     end
-    
-    Devbox --> Phoenix
-    Phoenix --> PG
-    Devbox --> Tests
-    Tests --> PG
+    release -->|"port 587, STARTTLS"| brevo[Brevo]
+    dev[Developer] -->|git push gigalixir main| gigalixir
+    dev -->|ps:migrate, over SSH| release
 ```
 
-### 7.2 Production Environment (Gigalixir)
+- **Exactly one replica**, because the mail limits are counted in memory: [ADR 9](docs/adr/0009-mail-limits-in-memory.md).
+- Migrations are a separate step after deploying: [runbook](docs/production.md#4-deploy-and-migrate).
+- There is no CI, and no server for trying things out: tests run on the developer's machine, then straight to production.
+
+### 7.2 Development
 
 ```mermaid
-graph TB
-    subgraph "Gigalixir Cloud"
-        LB[Load Balancer]
-        App1[App Instance 1]
-        App2[App Instance N]
-        DB[(Managed PostgreSQL)]
+flowchart LR
+    subgraph mac [Developer's machine]
+        devbox[Devbox] --> pg[(PostgreSQL :5432)]
+        devbox --> phoenix[Phoenix :4000]
+        phoenix --> pg
+        phoenix --> mailbox["/dev/mailbox<br/>instead of real mail"]
+        ios[iOS simulator] -->|127.0.0.1:4000| phoenix
+        android[Android emulator] -->|10.0.2.2:4000| phoenix
+        e2e[End-to-end test] --> ios
+        e2e --> android
+        e2e -->|reads codes| mailbox
     end
-    
-    Internet --> LB
-    LB --> App1
-    LB --> App2
-    App1 --> DB
-    App2 --> DB
 ```
 
-### 7.3 Alternative Production (CockroachDB Cluster)
+### 7.3 CockroachDB cluster
+
+> **⚠️ Unproven, kept for history.** Nothing runs on CockroachDB today, see [ADR 2](docs/adr/0002-multi-database-support.md). The [README](README.md) still describes how to start the cluster.
 
 ```mermaid
-graph TB
-    subgraph "CockroachDB Cluster"
-        Node1[(CockroachDB Node 1<br/>:26257)]
-        Node2[(CockroachDB Node 2<br/>:26258)]
-        Node3[(CockroachDB Node 3<br/>:26259)]
-        AdminUI[Admin UI :8080]
-    end
-    
-    subgraph "Application Layer"
-        Phoenix[Phoenix Application]
-    end
-    
-    Phoenix --> Node1
-    Phoenix --> Node2
-    Phoenix --> Node3
-    Node1 -.-> Node2
-    Node2 -.-> Node3
-    Node3 -.-> Node1
-    AdminUI --> Node1
+flowchart TB
+    phoenix[Phoenix application] --> n1[(Node 1 :26257)]
+    n2[(Node 2 :26258)]
+    n3[(Node 3 :26259)]
+    n1 -.- n2
+    n2 -.- n3
+    n3 -.- n1
+    admin[Admin UI :8080] --> n1
 ```
 
 ## 8. Cross-cutting Concepts
 
 ### 8.1 Security
-- **Authentication**: Bearer token on all API endpoints except sign-up, login and password reset
-- **Authorization**: Users only see and change their own foods
-- **Transport**: HTTPS only in production; database and mail server certificates are verified
-- **Data Validation**: Ecto changeset validation prevents invalid data
-- **Environment Variables**: Sensitive configuration externalized
+
+- **Closed by default**: every API endpoint needs a token, except the two that sign in.
+- **Ownership**: the owner comes from the token, never from the request. Someone else's food looks like one that doesn't exist.
+- **No readable secrets are stored**: tokens and codes only as hashes. Emails and foods are plain text.
+- **Transport**: HTTPS only, up to Gigalixir's load balancer. From there to the server it is plain HTTP, inside Gigalixir. The certificates of the database and the mail server are checked.
+- **On the phone**: token and secret are in the Keychain or behind the Android Keystore, and left out of Android's backups.
+- **Development tools**: dashboard and mailbox only exist in development and tests, behind Basic Auth.
 
 ### 8.2 Error Handling
-- **Fallback Controller**: Centralized error response formatting
-- **Ecto Changesets**: Validation error collection and reporting
-- **Pattern Matching**: Explicit error case handling
-- **HTTP Status Codes**: Proper REST status code usage
 
-### 8.3 Testing Strategy
-- **Unit Tests**: Schema validation and context functions
-- **Integration Tests**: Controller endpoints with database
-- **Test Isolation**: Ecto sandbox for database test isolation
-- **Test Data**: Factory patterns for test data generation
+- The server answers with fitting status codes, and `errors` in JSON.
+- The app turns each into a sentence the user can act on, and keeps the foods it already shows.
+- A crashed request in the app is reported, and the screen lives on.
 
-### 8.4 Configuration Management
-- **Environment-based**: Different configs for dev/test/prod
-- **External Configuration**: Environment variables for secrets
-- **Default Values**: Sensible defaults for development
+### 8.3 Testing
+
+Which test answers which question: [Testing and linting](docs/testing.md).
+
+### 8.4 Configuration
+
+- Production settings are environment variables, listed in the [runbook](docs/production.md#1-settings). The server refuses to start without the ones for mail and the database's name. `DATABASE_URL` and `SECRET_KEY_BASE` are not checked at the start.
+- Links in emails use the configured host, never the request's: its Host header can be forged.
+- Development builds of the app can be controlled from the developer's machine (Erlang distribution), which the end-to-end test needs. Store builds can't.
+- The app's server address is built in. Never put a secret in the app: anyone can extract it.
 
 ## 9. Architecture Decisions
 
-### 9.1 ADR-001: Phoenix Framework Choice
-**Status**: Accepted  
-**Context**: Need for high-performance web API framework  
-**Decision**: Use Phoenix Framework with Elixir  
-**Consequences**: 
-- ✅ Excellent performance and concurrency
-- ✅ Mature ecosystem and tooling
-- ❌ Learning curve for non-Elixir developers
-
-### 9.2 ADR-002: Multi-Database Support
-**Status**: Accepted  
-**Context**: Different database requirements for dev vs prod  
-**Decision**: Support both PostgreSQL and CockroachDB via Ecto  
-**Consequences**:
-- ✅ Flexibility in deployment environments
-- ✅ Easy local development with PostgreSQL
-- ❌ Additional complexity in configuration
-
-### 9.3 ADR-003: Basic Authentication
-**Status**: ⚠️ Deprecated, superseded by ADR-004. Kept for history; only the dev dashboard and mailbox still use it  
-**Context**: Simple API authentication requirement  
-**Decision**: Use HTTP Basic Auth  
-**Consequences**:
-- ✅ Simple implementation and testing
-- ✅ Stateless authentication
-- ❌ Limited scalability for complex auth scenarios
-
-### 9.4 ADR-004: Per-user Accounts with Opaque Tokens
-**Status**: Accepted  
-**Context**: The mobile app shipped the shared Basic Auth login, which anyone could extract, and all users shared one food list  
-**Decision**: Accounts with emailed verification and reset codes; random 256-bit bearer tokens stored as SHA-256; Argon2id passwords  
-**Consequences**:
-- ✅ Tokens can be revoked and don't rely on RSA/ECC signatures, unlike common JWTs
-- ✅ Forgotten passwords can be reset
-- ❌ Every request reads the token from the database
-- ❌ Needs an SMTP provider
+All in [docs/adr](docs/adr/README.md).
 
 ## 10. Quality Requirements
 
-### 10.1 Performance
-- **Response Time**: < 200ms for CRUD operations
-- **Throughput**: Handle 1000+ concurrent requests
-- **Database**: Connection pooling for efficient resource usage
+Checked with every test run: the rules behind [Security](docs/adr/0006-passwordless-sign-in-bound-to-the-phone.md), and with `mix test --cover`, test coverage of at least 95%.
 
-### 10.2 Reliability
-- **Error Handling**: Graceful degradation on database failures
-- **Data Integrity**: Ecto changeset validation prevents corruption
-- **Monitoring**: Telemetry integration for observability
-
-### 10.3 Maintainability
-- **Code Organization**: Phoenix context pattern for clear boundaries
-- **Testing**: Comprehensive test coverage (>90%)
-- **Documentation**: Clear API documentation and code comments
+**Targets nobody has measured yet:** answers within 200 ms, and more than 1000 requests at once. With one small replica and 2 database connections, don't rely on the second.
 
 ## 11. Risks and Technical Debt
 
-### 11.1 Current Risks
-| Risk | Impact | Probability | Mitigation |
-|------|--------|-------------|------------|
-| Database vendor lock-in | Medium | Low | Multi-database support via Ecto |
-| Mail provider outage blocks sign-up and password reset | Medium | Low | Provider can be swapped by configuration |
-| ~~Basic Auth limitations~~ (resolved by ADR-004) | Medium | Medium | Plan migration to JWT/OAuth |
-| Single point of failure | High | Low | Load balancer and multiple instances |
+| Risk | What happens | What helps |
+|---|---|---|
+| Mail fails or its limit is reached | Nobody can sign in. Sessions go on, for 3 days at most | Watch the logs, change the provider by configuration |
+| One replica | Down while it restarts or crashes | Move the mail limits to the database, then add replicas |
+| The host stops offering post-quantum key exchange | The app can't connect | Test after changes at Gigalixir. [ADR 7](docs/adr/0007-quantum-safe-authentication.md) |
+| Gigalixir changes its database authority | The server can't reach its database | [Runbook](docs/production.md#2-postgres-certificate-and-tls) |
+| Somebody keeps requesting codes for an address | Its owner can't sign in, for up to a day: 10 mails a day per address. Sessions they have go on | Open. The limit protects everyone else: [ADR 9](docs/adr/0009-mail-limits-in-memory.md) |
+| Mob is young | Updates may break the app | Versions are fixed in `mix.lock`, end-to-end test on both platforms |
 
-### 11.2 Technical Debt
-- ~~**Authentication**: Basic Auth may not scale for complex scenarios~~ (resolved by ADR-004)
-- **Error Handling**: Could benefit from more granular error types
-- **Monitoring**: Limited observability in current implementation
-- **API Versioning**: No versioning strategy beyond URL prefix
+**Debt**
+
+- Emails in expired `login_codes` stay until anybody asks for a new code, also after deleting an account.
+- After a refused request for another email address, the link for the first one no longer works.
+- The app opens and migrates a SQLite database at every start, but nothing uses it. It is left over from the project template, like its table `rounds`.
+- The app's list of certificate authorities (`cacerts.pem`, for Android) is a copy that ages. Refresh it now and then.
+- Metrics can be seen in development only. In production there are just logs.
+- `/api/v1` is the only version, and there is no plan yet for a second.
 
 ## 12. Glossary
 
-| Term | Definition |
-|------|------------|
-| **Context** | Phoenix pattern for organizing business logic |
-| **Changeset** | Ecto structure for data validation and transformation |
-| **Pipeline** | Phoenix router concept for request processing chains |
-| **Schema** | Ecto definition of data structure and validation rules |
-| **Supervisor** | OTP pattern for fault-tolerant process management |
-| **GenServer** | OTP behavior for stateful server processes |
-| **Ecto** | Database wrapper and query generator for Elixir |
-| **OTP** | Open Telecom Platform - Erlang/Elixir application framework |
+| Term | Meaning |
+|---|---|
+| **Food** | Something in a user's lunchbox. The app calls it packed or eaten |
+| **Code** | 8 characters from the email, as `ABCD-2345`. Also part of the link |
+| **Verifier** | The secret the app makes up for one sign-in |
+| **Challenge** | SHA-256 of the verifier. All the server knows until the code is used |
+| **Token** | What the app sends with every request once signed in |
+| **Session** | The time a token works |
+| **Quest, streak, badge** | Parts of the game, on the phone only |
+| **Context** | Phoenix's name for a module with business logic, such as `LunchboxApi.Lunchbox` |
+| **Changeset** | Ecto's check of incoming data before it is stored |
+| **Mob** | The framework that runs Elixir on the phone |

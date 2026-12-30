@@ -80,6 +80,13 @@ defmodule Lunchquest.HomeScreenTest do
     refute view |> render_info({:tap, :celebrated}) |> find(:sheet)
   end
 
+  for {typed, packed} <- [{" apple Pie ", "apple Pie"}, {"\u3000午餐 便當 ", "午餐 便當"}] do
+    test "#{inspect(typed)} is packed as #{inspect(packed)}" do
+      view = open() |> render_info({:change, :draft, unquote(typed)}) |> render_info({:tap, :add})
+      assert hd(assigns(render_async(view)).foods)["name"] == unquote(packed)
+    end
+  end
+
   test "blank names are ignored; a failed pack keeps the draft and pays nothing" do
     view = open() |> render_info({:change, :draft, "  "}) |> render_info({:tap, :add})
     assert MapSet.size(assigns(view).busy) == 0

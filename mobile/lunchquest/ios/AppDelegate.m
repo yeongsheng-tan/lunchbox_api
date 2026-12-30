@@ -29,6 +29,16 @@ static void* beam_thread(void* arg) {
     return NULL;
 }
 
+// Mob asks for a capital at the start of every text field, emails included, and has no
+// prop to change that. Nothing typed here needs one, so all fields start in lower case.
+// UITextField doesn't implement this setter: it forwards it to its text input traits.
+@implementation UITextField (LowerCase)
+- (void)setAutocapitalizationType:(UITextAutocapitalizationType)type {
+    [(id<UITextInputTraits>)[self forwardingTargetForSelector:_cmd]
+        setAutocapitalizationType:UITextAutocapitalizationTypeNone];
+}
+@end
+
 // Boot the runtime exactly once per process, from whichever entry point runs
 // first.
 //

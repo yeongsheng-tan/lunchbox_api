@@ -269,6 +269,65 @@ defmodule LunchboxApiWeb.AccountControllerTest do
     assert mailed_code("ann@example.com")
   end
 
+  test "one address gets at most 10 mails a day, so nobody can use up everyone's mail with it" do
+    for name <- ["ann", "bob"], do: user_fixture("#{name}@example.com")
+
+    for _ <- 1..10 do
+      # Skips the 5-minute limit, but not the daily one.
+      send(LoginLimiter, :new_window)
+      :sys.get_state(LoginLimiter)
+      request_code("ann@example.com", verifier())
+      mailed_code("ann@example.com")
+    end
+
+    send(LoginLimiter, :new_window)
+    :sys.get_state(LoginLimiter)
+    log = log_of_mails(fn -> assert request_code("ANN@example.com", verifier()).status == 204 end)
+    assert log =~ "Mail limit reached"
+    refute_receive {:email, _}, 50
+    request_code("bob@example.com", verifier())
+    assert mailed_code("bob@example.com")
+  end
+
+  test "asking on and on for one new address leaves the other new addresses their mails" do
+    log_of_mails(fn ->
+      for _ <- 1..200 do
+        :ets.delete(LoginLimiter, {:mail, "new@example.com"})
+        request_code("new@example.com", verifier())
+      end
+    end)
+
+    for _ <- 1..10, do: mailed_code("new@example.com")
+    send(LoginLimiter, :new_window)
+    :sys.get_state(LoginLimiter)
+    request_code("other@example.com", verifier())
+    assert mailed_code("other@example.com")
+  end
+
+  # The mail service only takes ASCII recipients, so domains are stored and mailed as such.
+  test "Chinese domains work, in either spelling" do
+    phone = verifier()
+    assert response(request_code("\u3000Ann@例子。公司 \n", phone), 204)
+    ascii = "ann@xn--fsqu00a.xn--55qx5d"
+    assert json_response(sign_in(mailed_code(ascii), phone), 201)["data"]["email"] == ascii
+    request_code(ascii, phone)
+    assert sign_in(mailed_code(ascii), phone).status == 201
+    assert [%User{email: ^ascii}] = Repo.all(User)
+  end
+
+  test "addresses the mail service can't send to are refused, not claimed as sent" do
+    for {email, error} <- [
+          {"小明@example.com",
+           "can't have special characters before the @: our mail service can't send there"},
+          {"ann@例..com", "must be an email address"},
+          {"ann@例 子.com", "must be an email address"},
+          {"ann@bob@example.com", "must be an email address"}
+        ] do
+      conn = request_code(email, verifier())
+      assert {email, json_response(conn, 422)["errors"]["email"]} == {email, [error]}
+    end
+  end
+
   test "a second email doesn't break the first, and signing in ends both" do
     phone = verifier()
     request_code("ann@example.com", phone)

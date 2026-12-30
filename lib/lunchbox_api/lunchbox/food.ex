@@ -15,6 +15,8 @@ defmodule LunchboxApi.Lunchbox.Food do
     food
     |> cast(attrs, [:name, :status])
     |> validate_required([:name, :status])
+    |> update_change(:name, &String.trim/1)
+    |> update_change(:status, &String.trim/1)
     |> validate_length(:name, max: 255)
     |> validate_length(:status, max: 255)
   end

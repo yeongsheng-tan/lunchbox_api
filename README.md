@@ -1,4 +1,9 @@
 # Phoenix API App LunchboxAPI backed by CockroachDB
+
+How it is built, with diagrams: [architecture](arc42-architecture.md). Why: [decisions](docs/adr/README.md). What is true today: [the tests](docs/testing.md#where-to-look-things-up).
+
+> **⚠️ Kept for history:** everything runs on PostgreSQL now. The CockroachDB steps below haven't been tried since accounts were added.
+
 ##### Setting up local dev env with 3x nodes of CockroachDB clustered.
   * Spin up 3 nodes of cockroachdb 2.1 and link them up as a singular cluster:
   ```
@@ -124,7 +129,7 @@
   {}
   ```
   * Create free-tier PostgreSQL DB in gigalixir `gigalixir pg:create --free`
-  * Obtain instantiated `DATABASE_URL` and update `config/prod.exs`
+  * Gigalixir sets `DATABASE_URL` by itself; `config/runtime.exs` reads it
   ```
   {
     "DATABASE_URL": "ecto://<user>:<password>@<host>:5432/<database>"

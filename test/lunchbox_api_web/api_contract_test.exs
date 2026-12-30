@@ -19,7 +19,8 @@ defmodule LunchboxApiWeb.ApiContractTest do
     "DELETE /api/v1/foods/:id",
     "GET /api/v1/time_now"
   ]
-  @docs ["README.md", "claude.md", "mobile/lunchquest/README.md" | Path.wildcard("docs/*.md")]
+  @docs ["README.md", "claude.md", "arc42-architecture.md", "mobile/lunchquest/README.md"] ++
+          Path.wildcard("docs/**/*.md")
 
   defp api_routes do
     for %{verb: verb, path: "/api/" <> _ = path} <- Router.__routes__(),

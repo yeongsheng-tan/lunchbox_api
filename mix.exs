@@ -20,7 +20,6 @@ defmodule LunchboxApi.MixProject do
       listeners: [Phoenix.CodeReloader],
       releases: [
         lunchbox_api: [
-          cookie: "***REMOVED***",
           include_erts: true,
           applications: [lunchbox_api: :permanent]
         ]
@@ -75,7 +74,8 @@ defmodule LunchboxApi.MixProject do
       {:jason, "~> 1.4"},
       {:swoosh, "~> 1.32"},
       {:gen_smtp, "~> 1.3"},
-      {:bandit, "~> 1.0"},
+      {:bandit, "~> 1.15"},
+      {:idna, "~> 8.0"},
       {:plug_forwarded_peer, "~> 0.1.0"},
       {:file_system, "~> 1.0", override: true}
     ]
