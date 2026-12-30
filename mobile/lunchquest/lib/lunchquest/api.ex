@@ -8,38 +8,26 @@ defmodule Lunchquest.Api do
 
   @timeout 10_000
 
-  @doc "Creates an account. The server emails a code for `verify_email/3`."
-  def register(email, password), do: request(:post, "/users", user(email, password))
-
-  def verify_email(email, code, password) do
-    body = %{user: %{email: email, code: code, password: password}}
-
-    with {:error, :unauthorized} <- request(:post, "/users/verify", body),
-         do: {:error, "Wrong email or password."}
+  @doc """
+  Emails a sign-in link and code to `email`. Only a hash of `verifier` leaves the phone, and
+  the code won't work without the verifier itself.
+  """
+  def request_code(email, verifier) do
+    challenge = Base.url_encode64(:crypto.hash(:sha256, verifier), padding: false)
+    request(:post, "/login", %{login: %{email: email, challenge: challenge}})
   end
 
-  @doc "Asks for an emailed code for `reset_password/3`."
-  def forgot_password(email), do: request(:post, "/password/forgot", %{user: %{email: email}})
-
-  def reset_password(email, code, password),
-    do:
-      request(:post, "/password/reset", %{user: %{email: email, code: code, password: password}})
-
-  @doc "Returns `{:error, :unverified}`, and a new code is emailed, until the address is verified."
-  def sign_in(email, password) do
-    with {:error, :unauthorized} <- request(:post, "/session", user(email, password)),
-         do: {:error, "Wrong email or password."}
-  end
+  def sign_in(code, verifier),
+    do: request(:post, "/session", %{login: %{code: code, verifier: verifier}})
 
   def sign_out, do: request(:delete, "/session")
+  def sign_out_everywhere, do: request(:delete, "/sessions")
   def delete_account, do: request(:delete, "/users/me")
 
   def list_foods, do: request(:get, "/foods")
   def create_food(name), do: request(:post, "/foods", %{food: %{name: name, status: "packed"}})
   def set_status(id, status), do: request(:put, "/foods/#{id}", %{food: %{status: status}})
   def delete_food(id), do: request(:delete, "/foods/#{id}")
-
-  defp user(email, password), do: %{user: %{email: email, password: password}}
 
   defp request(method, path, body \\ nil) do
     url = base_url()
@@ -69,7 +57,6 @@ defmodule Lunchquest.Api do
   defp response(204, _body), do: :ok
   defp response(status, body) when status in 200..299, do: decode(body)
   defp response(401, _body), do: {:error, :unauthorized}
-  defp response(403, _body), do: {:error, :unverified}
   defp response(404, _body), do: {:error, "That food was already removed."}
   defp response(422, body), do: {:error, validation_message(body)}
   defp response(429, _body), do: {:error, "Too many attempts. Try again in 5 minutes."}
@@ -111,7 +98,7 @@ defmodule Lunchquest.Api do
     end
   end
 
-  # %{"errors" => %{"password" => ["should be at least 12 character(s)"]}}
+  # %{"errors" => %{"email" => ["must be an email address"]}}
   defp validation_message(body) do
     case JSON.decode(body) do
       {:ok, %{"errors" => errors}} when is_map(errors) ->

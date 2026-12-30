@@ -8,7 +8,7 @@ LunchboxAPI is a Phoenix-based REST API application for managing food items. It'
 - **Language**: Elixir 1.18.4
 - **Database**: PostgreSQL (dev/test), CockroachDB (production)
 - **ORM**: Ecto with SQL adapter
-- **Authentication**: Per-user bearer tokens (dev dashboard and mailbox: HTTP Basic Auth)
+- **Authentication**: Passwordless: emailed link or code, then per-user bearer tokens (dev dashboard and mailbox: HTTP Basic Auth)
 - **Development Environment**: Devbox with Node.js 22.14.0
 - **Deployment**: Gigalixir (cloud platform)
 
@@ -24,9 +24,10 @@ LunchboxAPI is a Phoenix-based REST API application for managing food items. It'
 - `food.ex` - Food schema and changeset validation; every food belongs to a user
 
 ### Accounts (`lib/lunchbox_api/accounts/`)
-- `accounts.ex` - Register, verify email, reset password, authenticate, create/check/delete tokens
-- `code_email.ex` - The emails that carry codes, sent by `LunchboxApi.Mailer` (Swoosh)
-- `login_limiter.ex` - Per 5 minutes: 10 logins, 10 code tries and 3 codes sent per email, 50 sign-ups and 100 mails in total; 2 password hashes at once
+- `accounts.ex` - Email a sign-in code, exchange it for a token, check/delete tokens
+- `login_code.ex` - Pending sign-ins: email, hash of the phone's secret, hash of the code, guesses
+- `code_email.ex` - The email with the sign-in link and code, sent by `LunchboxApi.Mailer` (Swoosh)
+- `login_limiter.ex` - Per 5 minutes: 3 codes per email, 100 mails in total; per day: 150 mails to addresses without an account
 
 ### Web Layer (`lib/lunchbox_api_web/`)
 - `router.ex` - Route definitions with authentication pipelines
@@ -50,15 +51,15 @@ end
 ## API Endpoints
 
 ### Authentication
-- `POST /api/v1/users` - Register, body `{"user": {"email", "password"}}` (password 12+ chars); emails a code, returns no token
-- `POST /api/v1/users/verify` - Body `{"user": {"email", "code", "password"}}`; returns a token
-- `POST /api/v1/session` - Log in, same body as register; returns a token, or 403 and emails a new code while the address is unverified
-- `POST /api/v1/password/forgot` - Body `{"user": {"email"}}`; emails a code. 204 whether or not the account exists, 429 after 3 in 5 minutes
-- `POST /api/v1/password/reset` - Body `{"user": {"email", "code", "password"}}`; ends all sessions, returns a token
-- `DELETE /api/v1/session` - Log out (revokes this token)
+No passwords. The app makes a random `verifier`, keeps it, and sends only its SHA-256 (PKCE's S256: unpadded URL-safe Base64) as `challenge`.
+- `POST /api/v1/login` - Body `{"login": {"email", "challenge"}}`; emails a link and code. 204 whether or not the account exists, 429 after 3 in 5 minutes
+- `POST /api/v1/session` - Body `{"login": {"code", "verifier"}}`; creates the account on first use, returns a token. Codes work once, for 5 minutes, for 5 guesses, only with their verifier
+- `DELETE /api/v1/session` - Sign out (revokes this token)
+- `DELETE /api/v1/sessions` - Sign out on all devices
 - `DELETE /api/v1/users/me` - Delete the account with its foods and tokens
+- `GET /sign-in#CODE` - The page the emailed link opens; hands over to the app with `lunchquest://sign-in#CODE`. Never uses the code itself, since link scanners open it too
 - Everything else under `/api/v1` needs `Authorization: Bearer <token>`; tokens last 60 days
-- Tokens are 256 random bits stored as SHA-256, passwords Argon2id, emailed codes (15 minutes, single use) as HMAC-SHA-256 keyed with `secret_key_base`. No RSA/ECC signatures (RS256/ES256/EdDSA JWTs), which quantum computers break
+- Tokens are 256 random bits stored as SHA-256, emailed codes as HMAC-SHA-256 keyed with `secret_key_base`. No RSA/ECC signatures (RS256/ES256/EdDSA JWTs, passkeys), which quantum computers break
 - `BASIC_AUTH_USERNAME` / `BASIC_AUTH_PASSWORD` only protect the dev/test LiveDashboard and `/dev/mailbox`, which shows mail "sent" in dev (JSON: `/dev/mailbox/json`)
 - Test by hand with HTTPie: `http -A bearer -a <token> :4000/api/v1/foods`
 
@@ -134,6 +135,7 @@ mix ecto.reset    # Drop and recreate
 
 ### Production Settings (`config/runtime.exs`)
 - `DATABASE_SSL_HOST` - Required; the `*.db.gigalixir.net` name (`gigalixir pg`) the database certificate must carry. It is checked against `priv/cert/gigalixir_ca.pem`
+- `PUBLIC_HOST` - Optional; the host emailed sign-in links point to
 - `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM` - Required; port 587 with STARTTLS
 
 ### Database Configuration
@@ -197,7 +199,7 @@ end
 - Pattern matching for control flow
 
 ### Security
-- Per-user bearer token on all API endpoints except register, login and the emailed-code ones; HTTPS only in production
+- Per-user bearer token on all API endpoints except the two that sign in; HTTPS only in production
 - Environment variable configuration
 - No sensitive data in version control
 

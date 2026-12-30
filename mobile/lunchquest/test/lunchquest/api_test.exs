@@ -62,33 +62,31 @@ defmodule Lunchquest.ApiTest do
     assert {:error, "Can't reach" <> _} = Api.list_foods()
   end
 
-  test "sign-in errors are readable" do
-    serve(json(401, "{}"))
-    assert {:error, "Wrong email or password."} = Api.sign_in("a@example.com", "nope")
-    serve(json(422, ~s|{"errors":{"password":["should be at least 12 character(s)"]}}|))
+  test "asking for a code sends a hash of the phone's secret, signing in the secret itself" do
+    serve("HTTP/1.1 204 No Content\r\nconnection: close\r\n\r\n")
+    assert Api.request_code("a@example.com", "the-secret") == :ok
+    assert_receive {:request, "POST /api/v1/login " <> rest}
+    refute rest =~ "the-secret"
+    challenge = Base.url_encode64(:crypto.hash(:sha256, "the-secret"), padding: false)
+    assert rest =~ ~s("challenge":"#{challenge}") and rest =~ ~s("email":"a@example.com")
 
-    assert {:error, "Password should be at least 12 character(s)."} =
-             Api.register("a@example.com", "short")
+    serve(json(201, ~s({"data":{"id":1,"email":"a@example.com","token":"t"}})))
+    assert {:ok, %{"token" => "t"}} = Api.sign_in("ABCD-2345", "the-secret")
+    assert_receive {:request, "POST /api/v1/session " <> rest}
+    assert rest =~ ~s("code":"ABCD-2345") and rest =~ ~s("verifier":"the-secret")
   end
 
-  test "an unverified address and emailed codes" do
-    serve(json(403, "{}"))
-    assert {:error, :unverified} = Api.sign_in("a@example.com", "right")
-    serve("HTTP/1.1 204 No Content\r\nconnection: close\r\n\r\n")
-    assert Api.forgot_password("a@example.com") == :ok
-    assert_receive {:request, "POST /api/v1/session " <> _}
-    assert_receive {:request, "POST /api/v1/password/forgot " <> _}
-
+  test "sign-in errors are readable" do
     serve(json(422, ~s|{"errors":{"code":["is wrong or has expired"]}}|))
+    assert {:error, "Code is wrong or has expired."} = Api.sign_in("x", "y")
+    serve(json(422, ~s|{"errors":{"email":["must be an email address"]}}|))
+    assert {:error, "Email must be an email address."} = Api.request_code("x", "y")
+  end
 
-    assert {:error, "Code is wrong or has expired."} =
-             Api.verify_email("a@example.com", "x", "pw")
-
-    assert_receive {:request, "POST /api/v1/users/verify " <> _}
-    serve(json(201, ~s({"data":{"id":1,"email":"a@example.com","token":"t"}})))
-    assert {:ok, %{"token" => "t"}} = Api.reset_password("a@example.com", "x", "a new password")
-    assert_receive {:request, "POST /api/v1/password/reset " <> rest}
-    assert rest =~ ~s("code":"x") and rest =~ ~s("password":"a new password")
+  test "signs out everywhere" do
+    serve("HTTP/1.1 204 No Content\r\nconnection: close\r\n\r\n")
+    assert Api.sign_out_everywhere() == :ok
+    assert_receive {:request, "DELETE /api/v1/sessions " <> _}
   end
 
   test "secrets never go over plain http, except to a local dev server" do

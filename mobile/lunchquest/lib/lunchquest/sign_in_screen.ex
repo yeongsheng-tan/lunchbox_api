@@ -1,9 +1,9 @@
 defmodule Lunchquest.SignInScreen do
   @moduledoc """
-  Sign in, create an account or replace a forgotten password. Leads to the home screen.
+  Signs in without a password, creating an account for a new email. Leads to the home screen.
 
-  `:step` is what the form asks for: `:sign_in`, `:sign_up`, or the emailed code to
-  `:verify` the address or `:reset` the password.
+  Asks for an email address first. Then `:pending` holds the sign-in that waits for the
+  emailed link to be opened, or its code to be typed.
   """
   use Mob.Screen
 
@@ -15,9 +15,8 @@ defmodule Lunchquest.SignInScreen do
   def mount(params, _session, socket) do
     {:ok,
      assign(socket,
-       step: :sign_in,
+       pending: Session.pending(),
        email: "",
-       password: "",
        code: "",
        busy: false,
        error: nil,
@@ -26,51 +25,86 @@ defmodule Lunchquest.SignInScreen do
   end
 
   @impl true
-  def handle_info({:change, field, text}, socket) when field in [:email, :password, :code],
+  def handle_info({:change, field, text}, socket) when field in [:email, :code],
     do: {:noreply, assign(socket, %{field => text})}
 
   # An answer still on its way belongs to the step that asked for it.
-  def handle_info({event, _}, %{assigns: %{busy: true}} = socket) when event in [:tap, :submit],
-    do: {:noreply, socket}
+  def handle_info({event, _}, %{assigns: %{busy: true}} = socket)
+      when event in [:tap, :submit, :link],
+      do: {:noreply, socket}
 
-  def handle_info({:tap, {:step, step}}, socket),
-    do: {:noreply, assign(socket, step: step, code: "", error: nil, notice: nil)}
+  def handle_info({event, :go}, %{assigns: %{pending: nil, email: email}} = socket)
+      when event in [:tap, :submit],
+      do: {:noreply, request_code(socket, String.trim(email))}
 
-  def handle_info({event, :go}, socket) when event in [:tap, :submit],
-    do: {:noreply, submit(socket, socket.assigns)}
+  def handle_info({event, :go}, %{assigns: %{code: code}} = socket)
+      when event in [:tap, :submit],
+      do: {:noreply, sign_in(socket, String.trim(code))}
 
-  def handle_info({:tap, :forgot}, %{assigns: %{email: email}} = socket) do
-    if String.trim(email) == "",
-      do: {:noreply, assign(socket, error: "Enter your email first.", notice: nil)},
-      else: {:noreply, run(socket, :forgot, fn -> api().forgot_password(email) end)}
-  end
+  def handle_info({:tap, :resend}, %{assigns: %{pending: %{"email" => email}}} = socket),
+    do: {:noreply, request_code(socket, email)}
 
-  # Signing in with an unverified address sends another code.
-  def handle_info({:tap, :resend}, %{assigns: %{email: email, password: password}} = socket),
-    do: {:noreply, run(socket, :go, fn -> api().sign_in(email, password) end)}
+  def handle_info({:tap, :start_over}, socket),
+    do: {:noreply, assign(socket, pending: nil, code: "", error: nil, notice: nil)}
 
-  def handle_info(_message, socket), do: {:noreply, socket}
+  # Any app can open such a link, but a code only works with this phone's verifier.
+  def handle_info({:link, %{url: url}}, socket) do
+    case URI.new(url) do
+      {:ok, %URI{scheme: "lunchquest", host: "sign-in", fragment: code}} when is_binary(code) ->
+        {:noreply, open_link(socket, code)}
 
-  defp submit(socket, %{step: step, email: email, password: password, code: code}) do
-    cond do
-      String.trim(email) == "" or password == "" ->
-        assign(socket, error: "Enter your email and password.", notice: nil)
-
-      step in [:verify, :reset] and String.trim(code) == "" ->
-        assign(socket, error: "Enter the code from the email.")
-
-      true ->
-        run(socket, :go, fn -> request(step, email, password, code) end)
+      _ ->
+        {:noreply, socket}
     end
   end
 
-  defp request(:sign_in, email, password, _code), do: api().sign_in(email, password)
-  defp request(:verify, email, password, code), do: api().verify_email(email, code, password)
-  defp request(:reset, email, password, code), do: api().reset_password(email, code, password)
+  def handle_info(_message, socket), do: {:noreply, socket}
 
-  defp request(:sign_up, email, password, _code) do
-    with {:ok, _user} <- api().register(email, password), do: {:error, :unverified}
+  # The stored one also counts: the email may arrive although the answer to our request didn't.
+  defp open_link(socket, code) do
+    case socket.assigns.pending || Session.pending() do
+      nil ->
+        assign(socket,
+          error:
+            "That link only works on the phone that asked for it. Enter your email to get one here."
+        )
+
+      pending ->
+        socket |> assign(pending: pending, code: code) |> sign_in(code)
+    end
   end
+
+  defp request_code(socket, ""), do: assign(socket, error: "Enter your email.", notice: nil)
+
+  # Stored before it is used, so a code that gets emailed always has its verifier here.
+  defp request_code(socket, email) do
+    %{"verifier" => verifier} = pending = pending_for(email)
+
+    case Session.put_pending(pending) do
+      :ok ->
+        run(socket, {:request_code, pending}, fn -> api().request_code(email, verifier) end)
+
+      {:error, _} ->
+        cannot_store(socket)
+    end
+  end
+
+  # Asking again for the same email keeps the verifier, so an earlier email still works.
+  defp pending_for(email) do
+    case Session.pending() do
+      %{"email" => ^email} = pending ->
+        pending
+
+      _ ->
+        verifier = Base.url_encode64(:crypto.strong_rand_bytes(32), padding: false)
+        %{"email" => email, "verifier" => verifier}
+    end
+  end
+
+  defp sign_in(socket, ""), do: assign(socket, error: "Enter the code from the email.")
+
+  defp sign_in(%{assigns: %{pending: %{"verifier" => verifier}}} = socket, code),
+    do: run(socket, :sign_in, fn -> api().sign_in(code, verifier) end)
 
   defp run(socket, name, fun),
     do: socket |> assign(busy: true, error: nil, notice: nil) |> start_async(name, fun)
@@ -79,35 +113,22 @@ defmodule Lunchquest.SignInScreen do
   def handle_async(name, result, socket),
     do: {:noreply, socket |> assign(busy: false) |> finish(name, result)}
 
-  defp finish(socket, :forgot, {:ok, :ok}) do
-    assign(socket,
-      step: :reset,
-      password: "",
-      code: "",
-      notice: "If #{socket.assigns.email} has an account, we emailed it a code."
-    )
-  end
+  defp finish(socket, {:request_code, pending}, {:ok, :ok}),
+    do: assign(socket, pending: pending, code: "")
 
-  defp finish(socket, :go, {:ok, {:ok, session}}) do
+  defp finish(socket, :sign_in, {:ok, {:ok, session}}) do
     case Session.put(session) do
       :ok -> reset_to(socket, Lunchquest.HomeScreen, %{}, scope: :all)
-      {:error, _} -> assign(socket, error: "This phone couldn't store your sign-in.")
+      {:error, _} -> cannot_store(socket)
     end
-  end
-
-  defp finish(socket, :go, {:ok, {:error, :unverified}}) do
-    assign(socket,
-      step: :verify,
-      code: "",
-      notice:
-        "Enter the code we emailed to #{socket.assigns.email}. Nothing there? Check spam, or try again in 5 minutes."
-    )
   end
 
   defp finish(socket, _name, {:ok, {:error, message}}) when is_binary(message),
     do: assign(socket, error: message)
 
   defp finish(socket, _name, _), do: assign(socket, error: "Something went wrong. Try again.")
+
+  defp cannot_store(socket), do: assign(socket, error: "This phone couldn't store your sign-in.")
 
   defp api, do: Application.get_env(:lunchquest, :api, Lunchquest.Api)
 
@@ -117,72 +138,60 @@ defmodule Lunchquest.SignInScreen do
     <Scroll background={:background}>
       <Column fill_width={true} padding={:space_lg} gap={16}>
         <Text text="🍱 Lunchquest" text_size={:"3xl"} font_weight="bold" />
-        <Text text={intro(@step)} text_color={:muted} />
         <Text :if={@notice != nil} text={@notice} />
-        <TextField
-          :if={@step != :verify}
-          fill_width={true}
-          id="email"
-          value={@email}
-          placeholder="Email"
-          keyboard={:email}
-          max_length={160}
-          on_change={{self(), :email}}
-        />
-        <TextField
-          :if={@step in [:verify, :reset]}
-          fill_width={true}
-          id="code"
-          value={@code}
-          placeholder="Code, like ABCD-2345"
-          max_length={20}
-          on_change={{self(), :code}}
-          on_submit={{self(), :go}}
-        />
-        <TextField
-          :if={@step != :verify}
-          fill_width={true}
-          id="password"
-          value={@password}
-          placeholder={password_hint(@step)}
-          secure={true}
-          max_length={128}
-          on_change={{self(), :password}}
-          on_submit={{self(), :go}}
-        />
-        <Text :if={@error != nil} text={@error} text_color={:error} />
-        <Button text={if @busy, do: "…", else: action(@step)} on_tap={{self(), :go}} />
-        {links(@step)}
+        {form(assigns)}
       </Column>
     </Scroll>
     """
   end
 
-  defp intro(:verify), do: "One last step to finish creating your account."
-  defp intro(:reset), do: "Enter the code and choose a new password."
-  defp intro(_step), do: "Your lunchbox is private to your account."
+  defp form(%{pending: nil} = assigns) do
+    ~MOB"""
+    <Column fill_width={true} gap={16}>
+      <Text
+        text="Your lunchbox is private to you. Enter your email and we'll send you a link: no password needed, also if you're new."
+        text_color={:muted}
+      />
+      <TextField
+        fill_width={true}
+        id="email"
+        value={@email}
+        placeholder="Email"
+        keyboard={:email}
+        max_length={160}
+        on_change={{self(), :email}}
+        on_submit={{self(), :go}}
+      />
+      <Text :if={@error != nil} text={@error} text_color={:error} />
+      <Button text={if @busy, do: "…", else: "Email me a link"} on_tap={{self(), :go}} />
+    </Column>
+    """
+  end
 
-  defp action(:sign_in), do: "Sign in"
-  defp action(:sign_up), do: "Create account"
-  defp action(:verify), do: "Verify email"
-  defp action(:reset), do: "Save new password"
-
-  defp password_hint(:sign_in), do: "Password"
-  defp password_hint(:sign_up), do: "Password (12 characters or more)"
-  defp password_hint(:reset), do: "New password (12 characters or more)"
-
-  defp links(:sign_in),
-    do: [
-      link("I'm new here", {:step, :sign_up}),
-      link("Forgot password?", :forgot),
-      link("I have a reset code", {:step, :reset})
-    ]
-
-  defp links(:sign_up), do: [link("I already have an account", {:step, :sign_in})]
-  defp links(:verify), do: [link("Send another code", :resend), back()]
-  defp links(:reset), do: [link("Send another code", :forgot), back()]
-
-  defp back, do: link("Back to sign in", {:step, :sign_in})
+  defp form(assigns) do
+    ~MOB"""
+    <Column fill_width={true} gap={16}>
+      <Text text={"We emailed #{@pending["email"]}. Open the link in it on this phone."} />
+      <Text
+        text="Reading your email elsewhere? Type the code from it. Nothing there? Check spam."
+        text_color={:muted}
+      />
+      <TextField
+        fill_width={true}
+        id="code"
+        value={@code}
+        placeholder="Code, like ABCD-2345"
+        max_length={20}
+        on_change={{self(), :code}}
+        on_submit={{self(), :go}}
+      />
+      <Text :if={@error != nil} text={@error} text_color={:error} />
+      <Button text={if @busy, do: "…", else: "Sign in"} on_tap={{self(), :go}} />
+      {link("Send another email", :resend)}
+      {link("Use a different email", :start_over)}
+    </Column>
+    """
+  end
 
   defp link(text, tag) do
     ~MOB"""

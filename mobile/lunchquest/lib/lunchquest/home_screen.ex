@@ -58,6 +58,9 @@ defmodule Lunchquest.HomeScreen do
   def handle_info({:tap, :sign_out}, socket),
     do: {:noreply, run(socket, :sign_out, fn -> api().sign_out() end)}
 
+  def handle_info({:tap, :sign_out_everywhere}, socket),
+    do: {:noreply, run(socket, :sign_out_everywhere, fn -> api().sign_out_everywhere() end)}
+
   def handle_info({:tap, {:confirm_delete, on?}}, socket),
     do: {:noreply, assign(socket, confirm_delete: on?)}
 
@@ -88,6 +91,9 @@ defmodule Lunchquest.HomeScreen do
   # Signing out always works on this phone, even when the server can't be told.
   @impl true
   def handle_async(:sign_out, _result, socket), do: {:noreply, leave(socket, nil)}
+
+  def handle_async(:sign_out_everywhere, {:ok, :ok}, socket),
+    do: {:noreply, leave(socket, "You are signed out on all devices.")}
 
   def handle_async(:delete_account, {:ok, :ok}, socket) do
     Mob.State.delete({:progress, socket.assigns.user_id})
@@ -416,6 +422,12 @@ defmodule Lunchquest.HomeScreen do
       <Text text="Account" text_size={:xl} font_weight="bold" />
       <Text text={email} text_color={:muted} />
       <Button text="Sign out" on_tap={{self(), :sign_out}} />
+      <Button
+        text="Sign out on all devices"
+        background={:background}
+        text_color={:primary}
+        on_tap={{self(), :sign_out_everywhere}}
+      />
       {delete_account(confirm_delete)}
     </Column>
     """

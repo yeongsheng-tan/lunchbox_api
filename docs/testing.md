@@ -39,7 +39,7 @@ mix test --cover                                                        # with c
 - Changed `BASIC_AUTH_*`? Run `MIX_ENV=test mix compile --force` first: they are read when compiling.
 - `prod_config_test.exs` checks the production database certificate and mail settings, without connecting.
 - `release_test.exs` really rolls back and reruns the account migrations, inside a transaction, so nothing stays changed.
-- `--cover` fails below 90%, Elixir's default. We are at 92% (2026-12-29), so new code needs tests. `mix.exs` excludes what can't be measured: compile-time macros, generated `Inspect` code and the test helpers.
+- `--cover` fails below 90%, Elixir's default. We are at 90.4% (2026-12-30), so new code needs tests. `mix.exs` excludes what can't be measured: compile-time macros, generated `Inspect` code and the test helpers.
 
 ## 3. Mobile app tests
 
@@ -95,7 +95,7 @@ From the repo root, with Postgres running. It stops at the first failure:
 
 ## 6. API smoke test
 
-Checks a running server from the outside: home page, sign-up with an emailed code, foods and time. It deletes its test account at the end.
+Checks a running server from the outside: home page, sign-in with an emailed code, foods and time. It deletes its test account at the end.
 
 ```bash
 mix ecto.migrate && mix phx.server     # terminal 1
@@ -106,15 +106,16 @@ bash test_server.sh                    # terminal 2, from the repo root. Needs `
 
 `e2e/account_flow.exs` drives the real app on a device against the local API and checks every step:
 
-1. Sign up, and get asked for the emailed code
-2. A wrong code is refused, the right one opens an empty lunchbox
-3. Pack a food, eat it, earn XP
-4. Sign out
-5. Reset the password with an emailed code
-6. Delete the account
-7. No tap went unhandled
+1. Enter an email, and get asked for the emailed link or code
+2. A wrong code is refused
+3. The link, opened by the operating system, creates the account and opens an empty lunchbox
+4. Pack a food, eat it, earn XP
+5. Sign out, and sign in again with a typed code: the food is still there
+6. Sign out on all devices, and sign in once more
+7. Delete the account
+8. No tap went unhandled
 
-It reads the codes from the dev mailbox and removes its account again, unless it fails halfway.
+On a simulator, it answers iOS's "Open in Lunchquest?" in advance. It reads the codes from the dev mailbox and removes its account again, unless it fails halfway.
 
 ```bash
 # repo root, terminal 1
@@ -153,4 +154,10 @@ To add a check, add a `step` in `run/1`. `tap` presses a button by its `on_tap` 
 
 - Typing on the real keyboard, layout and looks: the script sends events straight to the app. Look at the screens yourself after changing them.
 - Staying signed in after a restart, and sessions revoked from elsewhere.
+- The web page behind the emailed link, and a link that starts a closed app. Try both by hand:
+  ```bash
+  xcrun simctl openurl booted 'http://localhost:4000/sign-in#ABCD-2345'     # the page, with a made-up code
+  xcrun simctl openurl booted 'lunchquest://sign-in#ABCD-2345'              # straight into the app
+  adb shell am start -a android.intent.action.VIEW -d "'lunchquest://sign-in#ABCD-2345'"
+  ```
 - Physical phones, store builds, and the app against production.

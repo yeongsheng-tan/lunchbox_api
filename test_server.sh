@@ -33,14 +33,15 @@ else
     echo "⚠️  JavaScript file reference not found"
 fi
 
-# Register a throwaway user; it is deleted again at the end. The code comes from the dev mailbox.
+# Sign in as a throwaway user, which creates it; it is deleted again at the end. The code comes from the dev mailbox.
 email="smoke-$$-$RANDOM@example.com"
-password="smoke test password"
-http --ignore-stdin -q POST :4000/api/v1/users "user[email]=$email" "user[password]=$password"
+verifier=$(openssl rand -hex 32)
+challenge=$(printf %s "$verifier" | openssl dgst -sha256 -binary | openssl base64 | tr '+/' '-_' | tr -d '=')
+http --ignore-stdin -q POST :4000/api/v1/login "login[email]=$email" "login[challenge]=$challenge"
 sleep 1
 code=$(http --ignore-stdin -b -a "${BASIC_AUTH_USERNAME:-specialUserName}:${BASIC_AUTH_PASSWORD:-superSecretPassword}" \
     :4000/dev/mailbox/json --pretty=none | grep -oE "[A-Z2-7]{4}-[A-Z2-7]{4}" | head -1)
-token=$(http --ignore-stdin -b --pretty=none POST :4000/api/v1/users/verify "user[email]=$email" "user[code]=$code" "user[password]=$password" |
+token=$(http --ignore-stdin -b --pretty=none POST :4000/api/v1/session "login[code]=$code" "login[verifier]=$verifier" |
     sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
 api() { http --ignore-stdin -b --pretty=none -A bearer -a "$token" "$@"; }
 

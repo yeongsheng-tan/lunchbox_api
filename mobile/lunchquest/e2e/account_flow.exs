@@ -4,14 +4,12 @@
 #
 # With several devices running, pass the id from `mix mob.devices`.
 #
-# Signs up, verifies the email, packs and eats a food, signs out, resets the password and
-# deletes the account again. Reads codes from the API's dev mailbox. Exits with 1 on failure.
+# Signs up by opening the emailed link, packs and eats a food, signs out, signs in with the typed
+# code and deletes the account again. Reads the emails from the API's dev mailbox. Exits with 1
+# on failure.
 
 defmodule E2E do
   alias Lunchquest.{HomeScreen, SignInScreen}
-
-  @password "correct horse battery"
-  @new_password "another long password"
 
   def run(platform, device) do
     node = connect(platform, device)
@@ -27,15 +25,16 @@ defmodule E2E do
 
     email = "e2e-#{platform}-#{System.os_time(:second)}@example.com"
 
-    step("signing up asks for the emailed code", fn ->
-      tap({:step, :sign_up})
+    # An aborted run may have left the app waiting for a code.
+    tap(:start_over)
+
+    step("entering an email asks for the link or code", fn ->
       type(:email, email)
-      type(:password, @password)
       tap(:go)
-      until(fn -> assigns().step == :verify end)
+      until(fn -> assigns().pending["email"] == email end)
     end)
 
-    [verify_code] = codes(email, 1)
+    [first] = codes(email, 1)
 
     step("a wrong code is refused", fn ->
       type(:code, "AAAA-AAAA")
@@ -43,9 +42,8 @@ defmodule E2E do
       until(fn -> assigns().error =~ "Code is wrong" end)
     end)
 
-    step("the right code opens an empty lunchbox", fn ->
-      type(:code, verify_code)
-      tap(:go)
+    step("the emailed link opens an empty lunchbox", fn ->
+      open_link(platform, device, "lunchquest://sign-in##{first}")
       until(fn -> screen() == HomeScreen and assigns().foods == [] end)
     end)
 
@@ -64,15 +62,29 @@ defmodule E2E do
       until(fn -> screen() == SignInScreen end)
     end)
 
-    step("a forgotten password can be replaced by email", fn ->
+    step("the same email leads back to the same lunchbox, with a typed code", fn ->
       type(:email, email)
-      tap(:forgot)
-      until(fn -> assigns().step == :reset end)
-      [reset_code] = codes(email, 2) -- [verify_code]
-      type(:code, reset_code)
-      type(:password, @new_password)
+      tap(:go)
+      until(fn -> assigns().pending["email"] == email end)
+      [second] = codes(email, 2) -- [first]
+      Process.put(:second, second)
+      type(:code, second)
       tap(:go)
       until(fn -> screen() == HomeScreen and match?([_], assigns().foods) end)
+    end)
+
+    step("signing out on all devices leads to the sign-in screen", fn ->
+      tap(:sign_out_everywhere)
+      until(fn -> screen() == SignInScreen and assigns().notice =~ "all devices" end)
+    end)
+
+    step("the third email signs in again", fn ->
+      type(:email, email)
+      tap(:go)
+      until(fn -> assigns().pending["email"] == email end)
+      type(:code, hd(codes(email, 3) -- [first, Process.get(:second)]))
+      tap(:go)
+      until(fn -> screen() == HomeScreen end)
     end)
 
     step("the account can be deleted", fn ->
@@ -98,7 +110,28 @@ defmodule E2E do
     node
   end
 
+  # Through the operating system, like a tap in the browser.
+  defp open_link("ios", device, url) do
+    {booted, 0} = System.cmd("xcrun", ["simctl", "list", "devices", "booted"])
+    [id | _] = Regex.run(~r/#{device}[0-9A-F-]*(?=\) \(Booted)/i, booted)
+
+    # Answers "Open in Lunchquest?" in advance: nobody is there to tap it.
+    approval = ["com.apple.CoreSimulator.CoreSimulatorBridge-->lunchquest", "com.lunchquest.app"]
+    domain = "com.apple.launchservices.schemeapproval"
+    System.cmd("xcrun", ["simctl", "spawn", id, "defaults", "write", domain | approval])
+    System.cmd("xcrun", ["simctl", "openurl", id, url])
+  end
+
+  defp open_link("android", device, url) do
+    target = if device == "", do: [], else: ["-s", device]
+    view = ["shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", "'#{url}'"]
+    System.cmd("adb", target ++ view)
+  end
+
+  # Node names spell the id emulator-5554 as emulator_5554
   defp node_name(platform, device) do
+    device = device |> String.downcase() |> String.replace("-", "_")
+
     with {:ok, names} <- :erl_epmd.names({127, 0, 0, 1}) do
       Enum.find_value(names, fn {name, _port} ->
         if List.starts_with?(name, ~c"lunchquest_#{platform}_#{device}"), do: name
@@ -132,7 +165,7 @@ defmodule E2E do
   defp step(name, fun) do
     if fun.(),
       do: IO.puts("ok    #{name}"),
-      else: abort("#{name}\n#{inspect(Map.drop(assigns(), [:password]), pretty: true)}")
+      else: abort("#{name}\n#{inspect(Map.drop(assigns(), [:pending, :code]), pretty: true)}")
   end
 
   # Polls for up to 8 seconds. A screen change can make a single look fail, so that counts as "not yet".
@@ -169,8 +202,7 @@ end
 
 case System.argv() do
   [platform | device] when platform in ["ios", "android"] and length(device) < 2 ->
-    # Node names spell the id emulator-5554 as emulator_5554
-    E2E.run(platform, device |> Enum.join() |> String.downcase() |> String.replace("-", "_"))
+    E2E.run(platform, Enum.join(device))
 
   _ ->
     IO.puts("Usage: mix run --no-start e2e/account_flow.exs ios|android [device id]")

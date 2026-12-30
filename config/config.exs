@@ -27,15 +27,12 @@ config :logger, :console,
 # Use Jason for JSON parsing in Phoenix
 config :phoenix, :json_library, Jason
 
-# Argon2id at 32 MiB per login: above OWASP's minimum, small enough for a 300 MB instance
-config :argon2_elixir, t_cost: 3, m_cost: 15, parallelism: 1
-
 # Mail goes to the dev mailbox (/dev/mailbox) unless another environment says otherwise
 config :lunchbox_api, LunchboxApi.Mailer, adapter: Swoosh.Adapters.Local
 config :lunchbox_api, :mail_from, "lunchbox@localhost"
 config :swoosh, api_client: false
 
-config :phoenix, :filter_parameters, ["password", "code", "token"]
+config :phoenix, :filter_parameters, ["code", "verifier", "token"]
 
 # BasicAuth
 config :lunchbox_api, :basic_auth,

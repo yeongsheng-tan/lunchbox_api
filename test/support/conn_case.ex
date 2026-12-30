@@ -31,14 +31,8 @@ defmodule LunchboxApiWeb.ConnCase do
     end
   end
 
-  @doc "Creates a user with a verified email address."
   def user_fixture(email \\ "user#{System.unique_integer([:positive])}@example.com") do
-    %LunchboxApi.Accounts.User{verified_at: NaiveDateTime.utc_now(:second)}
-    |> LunchboxApi.Accounts.User.registration_changeset(%{
-      email: email,
-      password: "correct horse battery"
-    })
-    |> LunchboxApi.Repo.insert!()
+    LunchboxApi.Repo.insert!(%LunchboxApi.Accounts.User{email: email})
   end
 
   @doc "Sends `user`'s bearer token with every request on `conn`."

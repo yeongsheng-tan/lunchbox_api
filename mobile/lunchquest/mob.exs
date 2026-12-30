@@ -34,7 +34,7 @@ config :mob_dev,
   # native rebuild (mix mob.deploy --native). Schemes can't contain "_".
   # Also set android:launchMode="singleTask" on MainActivity in
   # android/app/src/main/AndroidManifest.xml (mob_dev refuses to build without it).
-  # url_schemes: ["lunchquest"],
+  url_schemes: ["lunchquest"],
 
   # Several windows of the app on iPad (Split View, Stage Manager, the app
   # switcher), each with its own navigation, in one BEAM. Stamped into the

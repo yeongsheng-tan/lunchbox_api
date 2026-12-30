@@ -4,6 +4,18 @@ iOS + Android app for the Lunchbox API, built with [Mob](https://hexdocs.pm/mob)
 
 Foods live in the API (`/api/v1/foods`) and are private to the signed-in user. XP, streak, quests and badges live on the phone, per user. The login token is kept in the iOS Keychain or Android Keystore-backed storage.
 
+## Signing in
+
+No passwords, and no separate sign-up:
+
+1. You enter your email. The app makes up a secret, stores it on the phone and sends only its hash.
+2. The API emails a link and a code. Both work once, for 5 minutes, and only together with that secret, so only on this phone.
+3. The link opens a web page whose button opens the app (`lunchquest://sign-in#CODE`). Reading the email on another device? Type the code instead.
+
+"Send another email" keeps the secret, so the first email still works too. "Sign out on all devices", under Quests, is for a lost phone.
+
+The `lunchquest://` scheme is set in `mob.exs`. After changing it, build with `--native`.
+
 ## Run
 
 Needs Zig 0.17.0, Java 17, Android NDK 27.2.12479018, Xcode 26+ (`mix mob.doctor` checks).
@@ -29,7 +41,7 @@ Needs Zig 0.17.0, Java 17, Android NDK 27.2.12479018, Xcode 26+ (`mix mob.doctor
    mix mob.deploy --native --all-devices               # first time, and after changing plugins or native code
    mix mob.deploy --all-devices                        # after Elixir changes
    ```
-4. Sign up in the app. No mail is sent in dev: read the code at <http://localhost:4000/dev/mailbox> (`BASIC_AUTH_USERNAME` / `BASIC_AUTH_PASSWORD`).
+4. Enter any email in the app. No mail is sent in dev: type the code from <http://localhost:4000/dev/mailbox> (`BASIC_AUTH_USERNAME` / `BASIC_AUTH_PASSWORD`).
 
 `mix test` runs the app's tests without a device. End-to-end test and linting: see [Testing and linting](../../docs/testing.md).
 
@@ -40,16 +52,16 @@ In the repo's devbox shell, first run `unset DEVELOPER_DIR SDKROOT` and `export 
 Same as above without step 1, but build with the production address:
 
 ```bash
-LUNCHBOX_API_URL=https://yellow-grubby-xenopus.gigalixirapp.com mix mob.deploy --all-devices
+LUNCHBOX_API_URL=https://yellow-grubby-xenopus.gigalixirapp.com mix mob.deploy --native --all-devices
 ```
 
 Then check, in the app:
 
-1. A made-up login shows "Wrong email or password." "Can't reach the lunchbox server." means no connection.
-2. Sign in, or sign up with a code that really arrives by email.
+1. Enter your email. "Can't reach the lunchbox server." means no connection.
+2. A wrong code shows "Code is wrong or has expired." The one from the email signs you in. On a simulator, type it: the link only works on the device that asked.
 3. Pack a food and eat it.
 4. Close and reopen the app: you are still signed in.
-5. Sign out, then try **Forgot password?**
+5. Sign out on all devices, then sign in again.
 
 To be sure the app used production, look for its requests there:
 

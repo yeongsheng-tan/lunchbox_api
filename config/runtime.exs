@@ -6,7 +6,12 @@ if config_env() == :prod do
     server: true,
     check_origin: ["//*.gigalixirapp.com"],
     secret_key_base: System.get_env("SECRET_KEY_BASE"),
-    url: [host: "gigalixirapp.com", port: 80],
+    # Where emailed sign-in links point. Not taken from requests: their Host header can be forged.
+    url: [
+      scheme: "https",
+      host: System.get_env("PUBLIC_HOST", "yellow-grubby-xenopus.gigalixirapp.com"),
+      port: 443
+    ],
     cache_static_manifest: "priv/static/cache_manifest.json"
 
   config :lunchbox_api, LunchboxApi.Repo,
@@ -23,7 +28,7 @@ if config_env() == :prod do
     # Free tier db only allows 1 conn
     pool_size: 2
 
-  # Without mail nobody can sign up or reset a password, so refuse to start without it.
+  # Without mail nobody can sign in, so refuse to start without it.
   smtp_host = System.fetch_env!("SMTP_HOST")
 
   config :lunchbox_api, LunchboxApi.Mailer,

@@ -52,13 +52,15 @@
   ```
   BASIC_AUTH_USERNAME=specialUserName BASIC_AUTH_PASSWORD=superSecretPassword mix phx.server
   ```
-  * Test the API with [HTTPie](https://httpie.io/cli) (`brew install httpie`). Register, which emails a code:
+  * Test the API with [HTTPie](https://httpie.io/cli) (`brew install httpie`). There are no passwords: you sign in with a code sent by email. It only works together with a secret that stays on the device asking for it, so make one up first and send its hash:
   ```
-  http POST :4000/api/v1/users 'user[email]=you@example.com' 'user[password]=at least 12 characters'
+  VERIFIER=$(openssl rand -hex 32)
+  CHALLENGE=$(printf %s "$VERIFIER" | openssl dgst -sha256 -binary | openssl base64 | tr '+/' '-_' | tr -d '=')
+  http POST :4000/api/v1/login 'login[email]=you@example.com' "login[challenge]=$CHALLENGE"
   ```
-  * Nothing is really sent in dev: read the code at [`http://localhost:4000/dev/mailbox`](http://localhost:4000/dev/mailbox) (log in with `BASIC_AUTH_USERNAME` and `BASIC_AUTH_PASSWORD`). Trade it for a token:
+  * Nothing is really sent in dev: read the code at [`http://localhost:4000/dev/mailbox`](http://localhost:4000/dev/mailbox) (log in with `BASIC_AUTH_USERNAME` and `BASIC_AUTH_PASSWORD`). Within 5 minutes, trade it for a token. A new email address gets its account here:
   ```
-  http POST :4000/api/v1/users/verify 'user[email]=you@example.com' 'user[code]=ABCD-2345' 'user[password]=at least 12 characters'
+  http POST :4000/api/v1/session 'login[code]=ABCD-2345' "login[verifier]=$VERIFIER"
   ```
   * `GET` your foods and expect `{"data":[]}`:
   ```
@@ -68,12 +70,10 @@
   ```
   http -A bearer -a <token> POST :4000/api/v1/foods 'food[name]=coffee' 'food[status]=roasted'
   ```
-  * Log in again later, or replace a forgotten password (emails a code):
+  * Sign out here, or on all devices:
   ```
-  http POST :4000/api/v1/session 'user[email]=you@example.com' 'user[password]=at least 12 characters'
-
-  http POST :4000/api/v1/password/forgot 'user[email]=you@example.com'
-  http POST :4000/api/v1/password/reset 'user[email]=you@example.com' 'user[code]=ABCD-2345' 'user[password]=another 12+ characters'
+  http -A bearer -a <token> DELETE :4000/api/v1/session
+  http -A bearer -a <token> DELETE :4000/api/v1/sessions
   ```
 
   > **⚠️ Deprecated, kept for history.** The API no longer accepts `BASIC_AUTH`; it only protects the dev dashboard and mailbox.
@@ -130,7 +130,7 @@
   gigalixir config:set --no-restart DATABASE_SSL_HOST=us-central1-free-tier-<name>.db.gigalixir.net
   ```
   Leave `?ssl=...` out of `DATABASE_URL`: it overrides these checks.
-  * Set up mail for sign-up and password reset codes. Gigalixir has no mail service, but any provider with SMTP on port 587 (STARTTLS) works. [Brevo](https://www.brevo.com/free-smtp-server/) is free for 300 mails a day and needs no domain of your own. **The app won't start without these**:
+  * Set up mail for sign-in links and codes. Gigalixir has no mail service, but any provider with SMTP on port 587 (STARTTLS) works. [Brevo](https://www.brevo.com/free-smtp-server/) is free for 300 mails a day and needs no domain of your own. **The app won't start without these**:
   ```
   gigalixir config:set --no-restart SMTP_HOST=smtp-relay.brevo.com SMTP_USERNAME='<SMTP login>' SMTP_PASSWORD='<SMTP key>' MAIL_FROM='<verified sender>'
   ```
@@ -158,7 +158,7 @@
   ```
   gigalixir ps:migrate
   ```
-  * Problems with the database certificate, mail, SSH keys or the CLI, registering the first user, and smoke tests: see the [production runbook](docs/production.md).
+  * Problems with the database certificate, mail, SSH keys or the CLI, signing in by hand, and smoke tests: see the [production runbook](docs/production.md).
   * Test your app using [HTTPie](https://httpie.io/cli):
     * `GET`
     ```

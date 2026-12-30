@@ -9,9 +9,6 @@ config :lunchbox_api, LunchboxApiWeb.Endpoint,
 # Print only warnings and errors during test
 config :logger, level: :warning
 
-# Cheap password hashing, only to keep tests fast
-config :argon2_elixir, t_cost: 1, m_cost: 8
-
 config :lunchbox_api, LunchboxApi.Mailer, adapter: Swoosh.Adapters.Test
 
 # Configure your database

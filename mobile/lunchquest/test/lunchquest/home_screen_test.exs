@@ -12,6 +12,7 @@ defmodule Lunchquest.HomeScreenTest do
     def delete_food(404), do: {:error, "That food was already removed."}
     def delete_food(_id), do: :ok
     def sign_out, do: {:error, "Can't reach the lunchbox server."}
+    def sign_out_everywhere, do: Application.get_env(:lunchquest, :fake_everywhere, :ok)
     def delete_account, do: Application.get_env(:lunchquest, :fake_delete, :ok)
   end
 
@@ -35,7 +36,7 @@ defmodule Lunchquest.HomeScreenTest do
     on_exit(fn ->
       File.rm_rf!(dir)
 
-      for key <- [:api, :haptic, :fake_foods, :fake_delete],
+      for key <- [:api, :haptic, :fake_foods, :fake_delete, :fake_everywhere],
           do: Application.delete_env(:lunchquest, key)
     end)
   end
@@ -151,6 +152,20 @@ defmodule Lunchquest.HomeScreenTest do
 
   test "signing out forgets the token even when the server is unreachable" do
     view = open() |> render_info({:tap, :sign_out}) |> render_async()
+    assert navigated_to(view) == SignInScreen
+    assert Session.get() == nil
+  end
+
+  # Unlike signing out here: someone who lost a phone must know when it didn't work.
+  test "signing out everywhere only counts once the server did it" do
+    Application.put_env(:lunchquest, :fake_everywhere, {:error, "Can't reach the server."})
+    view = open() |> render_info({:tap, :sign_out_everywhere}) |> render_async()
+    assert text(view) =~ "Can't reach the server."
+    assert navigated_to(view) == nil
+    assert Session.get()
+
+    Application.put_env(:lunchquest, :fake_everywhere, :ok)
+    view = view |> render_info({:tap, :sign_out_everywhere}) |> render_async()
     assert navigated_to(view) == SignInScreen
     assert Session.get() == nil
   end

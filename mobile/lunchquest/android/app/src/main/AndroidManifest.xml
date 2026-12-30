@@ -94,13 +94,21 @@
              intent-filter itself, so none is declared here. -->
         <activity android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|fontScale|density">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- mob:url-schemes BEGIN (managed — regenerated each build; do not edit) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="lunchquest" />
+            </intent-filter>
+            <!-- mob:url-schemes END -->
         </activity>
     <!-- The QR-scanner <activity> (io.mob.scanner.MobScannerActivity) is
          contributed by the mob_scanner plugin itself (0.1.3+, its manifest

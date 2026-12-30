@@ -29,6 +29,9 @@ defmodule LunchboxApiWeb.Router do
     )
   end
 
+  # No :browser pipeline: the page needs no cookies.
+  get("/sign-in", LunchboxApiWeb.SignInController, :show)
+
   scope "/", LunchboxApiWeb do
     pipe_through([:browser])
     live("/", PageLive, :index)
@@ -37,17 +40,15 @@ defmodule LunchboxApiWeb.Router do
 
   scope "/api/v1", LunchboxApiWeb do
     pipe_through([:api])
-    post("/users", AccountController, :register)
-    post("/users/verify", AccountController, :verify)
-    post("/session", AccountController, :login)
-    post("/password/forgot", AccountController, :forgot_password)
-    post("/password/reset", AccountController, :reset_password)
+    post("/login", AccountController, :request_code)
+    post("/session", AccountController, :sign_in)
   end
 
   scope "/api/v1", LunchboxApiWeb do
     pipe_through([:api, :user])
     delete("/users/me", AccountController, :delete)
-    delete("/session", AccountController, :logout)
+    delete("/session", AccountController, :sign_out)
+    delete("/sessions", AccountController, :sign_out_everywhere)
     resources("/foods", FoodController, except: [:new, :edit])
     get("/time_now", TimeController, :time_now)
   end

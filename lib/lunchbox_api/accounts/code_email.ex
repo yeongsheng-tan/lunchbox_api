@@ -1,33 +1,24 @@
 defmodule LunchboxApi.Accounts.CodeEmail do
-  @moduledoc "The emails that carry a verification or password reset code."
+  @moduledoc "The email that carries a sign-in link and its code."
 
-  def new(address, "verify", code),
-    do:
-      build(address, "Your Lunchbox code", """
-      Enter this code in the app to finish creating your account:
-
-      #{code}
-
-      It works for 15 minutes. If you didn't sign up, ignore this email.
-      """)
-
-  def new(address, "reset", code),
-    do:
-      build(address, "Reset your Lunchbox password", """
-      Enter this code in the app to choose a new password:
-
-      #{code}
-
-      It works for 15 minutes. If you didn't ask for this, ignore this email: your password stays the same.
-      Never share the code. We won't ask you for it.
-      """)
-
-  defp build(address, subject, text) do
+  # The code goes in the fragment, which browsers don't send: it stays out of server logs.
+  def new(address, code) do
     Swoosh.Email.new(
       to: address,
       from: {"Lunchbox", Application.fetch_env!(:lunchbox_api, :mail_from)},
-      subject: subject,
-      text_body: text
+      subject: "Sign in to Lunchbox",
+      text_body: """
+      Open this link on the phone where you asked to sign in:
+
+      #{LunchboxApiWeb.Endpoint.url()}/sign-in##{code}
+
+      Or type this code in the app:
+
+      #{code}
+
+      Both work once, for 5 minutes, and only on that phone.
+      If you didn't ask for this, ignore this email. Never share the code: we won't ask you for it.
+      """
     )
   end
 end

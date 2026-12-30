@@ -1,33 +1,22 @@
 defmodule LunchboxApi.Accounts.LoginLimiter do
   @moduledoc """
-  Allows 10 attempts per key (such as an email logging in) in each 5-minute window, unless
-  the caller sets another limit, and 2 password hashes at a time, since each one takes 32 MiB
-  of memory.
+  Counts events per key, such as mails to one address, in 5-minute windows or per day.
 
   Keyed on email, not IP: clients can forge the X-Forwarded-For header our IP comes from.
   """
   # shortcut: counts live on one node; move them to the database when running several replicas
   use GenServer
 
-  @max_attempts 10
-  @max_hashes 2
   @window :timer.minutes(5)
 
   def start_link(_opts), do: GenServer.start_link(__MODULE__, nil, name: __MODULE__)
 
-  @doc "Counts an attempt. Returns false once `key` is over its limit."
-  def allow?(key, max \\ @max_attempts),
+  @doc "Counts an event. Returns false once `key` had more than `max` in this window."
+  def allow?(key, max),
     do: :ets.update_counter(__MODULE__, key, 1, {key, 0}) <= max
 
-  @doc "Runs `fun`, which hashes a password, or returns `{:error, :busy}` when too many are running."
-  def hashing(fun) do
-    if allow?(:hashes, @max_hashes), do: fun.(), else: {:error, :busy}
-  after
-    :ets.update_counter(__MODULE__, :hashes, {2, -1, 0, 0}, {:hashes, 0})
-  end
-
-  @doc "Forgets the attempts after a successful login."
-  def reset(email), do: :ets.delete(__MODULE__, email)
+  @doc "Like `allow?/2`, but counts for the whole day (UTC)."
+  def allow_daily?(key, max), do: allow?({:daily, Date.utc_today(), key}, max)
 
   @impl true
   def init(_) do
@@ -38,7 +27,13 @@ defmodule LunchboxApi.Accounts.LoginLimiter do
 
   @impl true
   def handle_info(:new_window, state) do
-    :ets.delete_all_objects(__MODULE__)
+    today = Date.utc_today()
+
+    :ets.select_delete(__MODULE__, [
+      {{{:daily, :"$1", :_}, :_}, [{:"=:=", :"$1", {:const, today}}], [false]},
+      {:_, [], [true]}
+    ])
+
     {:noreply, state}
   end
 end

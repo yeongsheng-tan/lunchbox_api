@@ -2,151 +2,181 @@ defmodule LunchboxApiWeb.AccountControllerTest do
   use LunchboxApiWeb.ConnCase
 
   alias LunchboxApi.{Accounts, Lunchbox, Repo}
-  alias LunchboxApi.Accounts.{LoginLimiter, User, UserToken}
-
-  @password "correct horse battery"
+  alias LunchboxApi.Accounts.{LoginCode, LoginLimiter, User, UserToken}
 
   setup do
     :ets.delete_all_objects(LoginLimiter)
     :ok
   end
 
-  defp register(conn, email, password \\ @password),
-    do: post(conn, "/api/v1/users", user: %{email: email, password: password})
+  # What the app keeps on the phone, and the hash of it that it sends.
+  defp verifier, do: Base.url_encode64(:crypto.strong_rand_bytes(32), padding: false)
+  defp challenge(verifier), do: Base.url_encode64(:crypto.hash(:sha256, verifier), padding: false)
 
-  defp login(conn, email, password),
-    do: post(conn, "/api/v1/session", user: %{email: email, password: password})
+  defp request_code(email, verifier),
+    do:
+      post(build_conn(), "/api/v1/login", login: %{email: email, challenge: challenge(verifier)})
+
+  defp sign_in(code, verifier),
+    do: post(build_conn(), "/api/v1/session", login: %{code: code, verifier: verifier})
 
   defp foods(token),
     do:
       build_conn() |> put_req_header("authorization", "Bearer " <> token) |> get("/api/v1/foods")
 
-  defp verify(email, code, password \\ @password),
-    do:
-      post(build_conn(), "/api/v1/users/verify",
-        user: %{email: email, code: code, password: password}
-      )
-
-  defp forgot(email),
-    do: post(build_conn(), "/api/v1/password/forgot", user: %{email: email})
-
-  defp reset(email, code, password),
-    do:
-      post(build_conn(), "/api/v1/password/reset",
-        user: %{email: email, code: code, password: password}
-      )
+  defp mail_text(address) do
+    assert_receive {:email, %{to: [{_, ^address}], text_body: text}}, 1000
+    text
+  end
 
   # The code in the next email sent to `address`.
   defp mailed_code(address) do
-    assert_receive {:email, %{to: [{_, ^address}], text_body: text}}, 1000
-    [code] = Regex.run(~r/^[A-Z2-7]{4}-[A-Z2-7]{4}$/m, text)
+    [code] = Regex.run(~r/^[A-Z2-7]{4}-[A-Z2-7]{4}$/m, mail_text(address))
     code
   end
 
-  test "registering gives no token until the emailed code proves the address", %{conn: conn} do
-    data = json_response(register(conn, " Ann@Example.com "), 201)["data"]
-    assert %{"email" => "ann@example.com", "id" => _} = data
-    refute data["token"]
+  test "a new address gets an account only once its emailed code is used" do
+    phone = verifier()
+    assert response(request_code(" Ann@Example.com ", phone), 204)
     code = mailed_code("ann@example.com")
-
-    assert json_response(verify("ann@example.com", "AAAA-AAAA"), 422)["errors"]["code"]
-    assert json_response(verify("bob@example.com", code), 422)["errors"]["code"]
-    assert json_response(verify("ann@example.com", %{"a" => 1}), 422)["errors"]["code"]
+    assert Repo.all(User) == []
 
     typed = code |> String.downcase() |> String.replace("-", " ")
-    data = json_response(verify("Ann@example.com", typed), 201)["data"]
-    assert json_response(foods(data["token"]), 200)["data"] == []
-    assert verify("ann@example.com", code).status == 422
+    conn = sign_in(typed, phone)
+    assert get_resp_header(conn, "cache-control") == ["no-store"]
+    assert %{"email" => "ann@example.com", "token" => token} = json_response(conn, 201)["data"]
+    assert json_response(foods(token), 200)["data"] == []
+    assert json_response(sign_in(code, phone), 422)["errors"]["code"]
   end
 
-  test "neither passwords, tokens nor codes are stored readable", %{conn: conn} do
-    register(conn, "ann@example.com")
-    code = mailed_code("ann@example.com")
-    assert "$argon2id$" <> _ = Repo.get_by!(User, email: "ann@example.com").password_hash
-    # A plain hash of so short a code could be reversed by anyone reading the database.
-    assert [%{token_hash: hash}] = Repo.all(UserToken)
+  test "an existing user gets the same account back, and other sessions go on" do
+    user = user_fixture("ann@example.com")
+    {:ok, elsewhere} = Accounts.create_token(user)
+    phone = verifier()
+    request_code("Ann@example.com", phone)
+    data = json_response(sign_in(mailed_code("ann@example.com"), phone), 201)["data"]
+    assert data["id"] == user.id
+    assert foods(elsewhere).status == 200
+  end
 
+  test "a stolen email is useless without the phone that asked for it" do
+    phone = verifier()
+    request_code("ann@example.com", phone)
+    code = mailed_code("ann@example.com")
+    assert sign_in(code, verifier()).status == 422
+    # What travels to the server first is a hash, which doesn't work either.
+    assert sign_in(code, challenge(phone)).status == 422
+    assert sign_in(code, phone).status == 201
+  end
+
+  test "a code someone else asked for can't sign them in with a guess at ours" do
+    [ours, theirs] = [verifier(), verifier()]
+    request_code("ann@example.com", ours)
+    code = mailed_code("ann@example.com")
+    request_code("ann@example.com", theirs)
+    mailed_code("ann@example.com")
+    assert sign_in(code, theirs).status == 422
+  end
+
+  test "the email's link opens the sign-in page and keeps the code out of requests and logs" do
+    request_code("ann@example.com", verifier())
+    text = mail_text("ann@example.com")
+    [code] = Regex.run(~r/^[A-Z2-7]{4}-[A-Z2-7]{4}$/m, text)
+    [link] = Regex.run(~r/^http.*$/m, text)
+    assert %URI{path: "/sign-in", query: nil, fragment: ^code} = URI.parse(link)
+  end
+
+  test "the sign-in page hands over to the app and runs no other script", %{conn: conn} do
+    conn = get(conn, "/sign-in")
+    page = html_response(conn, 200)
+    assert page =~ "lunchquest://sign-in#"
+    [_, script] = Regex.run(~r/<script>(.*)<\/script>/s, page)
+    hash = Base.encode64(:crypto.hash(:sha256, script))
+    [policy] = get_resp_header(conn, "content-security-policy")
+    assert policy =~ "default-src 'none'"
+    assert policy =~ "script-src 'sha256-#{hash}'"
+    assert get_resp_header(conn, "referrer-policy") == ["no-referrer"]
+  end
+
+  test "neither tokens, codes nor phone secrets are stored readable" do
+    phone = verifier()
+    request_code("ann@example.com", phone)
+    code = mailed_code("ann@example.com")
+    assert [%{code_hash: hash, challenge: challenge}] = Repo.all(LoginCode)
+    refute challenge == phone
+
+    # A plain hash of so short a code could be reversed by anyone reading the database.
     refute hash in [
              :crypto.hash(:sha256, code),
              :crypto.hash(:sha256, String.replace(code, "-", ""))
            ]
 
-    token = json_response(verify("ann@example.com", code), 201)["data"]["token"]
+    token = json_response(sign_in(code, phone), 201)["data"]["token"]
+    assert Repo.all(LoginCode) == []
     assert [%{token_hash: hash}] = Repo.all(UserToken)
     assert hash == :crypto.hash(:sha256, token)
     assert byte_size(Base.url_decode64!(token, padding: false)) == 32
   end
 
-  test "an unverified user who logs in gets a new code instead of a token", %{conn: conn} do
-    register(conn, "ann@example.com")
-    first = mailed_code("ann@example.com")
-    assert login(conn, "ann@example.com", "wrong password!").status == 401
-    refute_receive {:email, _}, 50
-    assert login(conn, "ann@example.com", @password).status == 403
-    assert mailed_code("ann@example.com") != first
-    assert verify("ann@example.com", first).status == 201
-    assert login(conn, "ann@example.com", @password).status == 201
-  end
-
-  test "a forgotten password can be reset by email, which ends every session", %{conn: conn} do
-    user = user_fixture("ann@example.com")
-    {:ok, stolen} = Accounts.create_token(user)
-    assert response(forgot("Ann@example.com"), 204)
+  test "a code dies after 5 wrong guesses" do
+    phone = verifier()
+    request_code("ann@example.com", phone)
     code = mailed_code("ann@example.com")
-
-    # A rejected password doesn't use up the code.
-    assert json_response(reset("ann@example.com", code, "short"), 422)["errors"]["password"]
-    data = json_response(reset("ann@example.com", code, "a brand new password"), 201)["data"]
-    assert foods(data["token"]).status == 200
-    assert foods(stolen).status == 401
-    assert login(conn, "ann@example.com", @password).status == 401
-    assert login(conn, "ann@example.com", "a brand new password").status == 201
-    assert reset("ann@example.com", code, "yet another password").status == 422
+    for _ <- 1..5, do: assert(sign_in("AAAA-AAAA", phone).status == 422)
+    assert sign_in(code, phone).status == 422
   end
 
-  test "resetting also takes an address back from whoever registered it first", %{conn: conn} do
-    register(conn, "ann@example.com", "somebody else's password")
-    verify_code = mailed_code("ann@example.com")
-    forgot("ann@example.com")
+  test "four wrong guesses still leave one try" do
+    phone = verifier()
+    request_code("ann@example.com", phone)
     code = mailed_code("ann@example.com")
-    assert reset("ann@example.com", verify_code, "a brand new password").status == 422
-    assert verify("ann@example.com", code).status == 422
-    # Ann entering the code must not switch on the password somebody else chose.
-    assert verify("ann@example.com", verify_code).status == 401
-    refute Repo.get_by!(User, email: "ann@example.com").verified_at
-    assert reset("ann@example.com", code, "a brand new password").status == 201
-    assert verify("ann@example.com", verify_code).status == 422
+    for _ <- 1..4, do: sign_in("AAAA-AAAA", phone)
+    assert sign_in(code, phone).status == 201
   end
 
-  test "a login that was checked before a reset gets no token after it" do
-    user = user_fixture("ann@example.com")
-    forgot("ann@example.com")
-    code = mailed_code("ann@example.com")
-    {:ok, checked} = Accounts.authenticate("ann@example.com", @password)
-    assert reset("ann@example.com", code, "a brand new password").status == 201
-    assert Accounts.create_token(checked) == {:error, :unauthorized}
-    assert Accounts.create_token(%{user | id: -1}) == {:error, :unauthorized}
-  end
-
-  test "asking to reset an unknown address answers the same and sends nothing" do
-    assert response(forgot("nobody@example.com"), 204)
-    assert response(forgot(%{"a" => 1}), 204)
-    refute_receive {:email, _}, 100
-  end
-
-  test "codes expire, can't be guessed forever and never work as a login token" do
-    user_fixture("ann@example.com")
-    forgot("ann@example.com")
+  test "codes expire, old ones are cleaned up, and none works as a login token" do
+    phone = verifier()
+    request_code("ann@example.com", phone)
     code = mailed_code("ann@example.com")
     assert foods(code).status == 401
 
-    for _ <- 1..10, do: reset("ann@example.com", "AAAA-AAAA", "a brand new password")
-    assert reset("ann@example.com", code, "a brand new password").status == 429
+    old = NaiveDateTime.add(NaiveDateTime.utc_now(:second), -6, :minute)
+    Repo.update_all(LoginCode, set: [inserted_at: old])
+    assert sign_in(code, phone).status == 422
+    request_code("bob@example.com", verifier())
+    mailed_code("bob@example.com")
+    assert [%{email: "bob@example.com"}] = Repo.all(LoginCode)
+  end
 
-    :ets.delete_all_objects(LoginLimiter)
-    old = NaiveDateTime.add(NaiveDateTime.utc_now(:second), -16, :minute)
-    Repo.update_all(UserToken, set: [inserted_at: old])
-    assert reset("ann@example.com", code, "a brand new password").status == 422
+  test "a code still works after 4 minutes" do
+    phone = verifier()
+    request_code("ann@example.com", phone)
+    code = mailed_code("ann@example.com")
+    recent = NaiveDateTime.add(NaiveDateTime.utc_now(:second), -4, :minute)
+    Repo.update_all(LoginCode, set: [inserted_at: recent])
+    assert sign_in(code, phone).status == 201
+  end
+
+  test "refuses bad emails, bad challenges and malformed sign-ins" do
+    assert json_response(request_code("nope", verifier()), 422)["errors"]["email"]
+    assert json_response(request_code(%{"a" => 1}, verifier()), 422)["errors"]["email"]
+
+    for bad <- ["short", nil, %{"a" => 1}] do
+      login = %{email: "ann@example.com", challenge: bad}
+
+      assert json_response(post(build_conn(), "/api/v1/login", login: login), 422)["errors"][
+               "challenge"
+             ]
+    end
+
+    assert sign_in(%{"a" => 1}, verifier()).status == 422
+    assert sign_in("AAAA-AAAA", nil).status == 422
+    refute_receive {:email, _}, 50
+  end
+
+  test "the password endpoints are gone" do
+    for path <- ["/api/v1/users", "/api/v1/password/forgot", "/api/v1/password/reset"],
+        do: assert(post(build_conn(), path, user: %{}).status == 404)
   end
 
   defmodule BrokenMailer do
@@ -154,13 +184,15 @@ defmodule LunchboxApiWeb.AccountControllerTest do
     def deliver(_email, _config), do: {:error, :auth_failed}
   end
 
-  test "a mail that can't be sent is logged, without the code or the address", %{conn: conn} do
+  test "a mail that can't be sent is logged, without the code or the address" do
     mailer = Application.fetch_env!(:lunchbox_api, LunchboxApi.Mailer)
     on_exit(fn -> Application.put_env(:lunchbox_api, LunchboxApi.Mailer, mailer) end)
     Application.put_env(:lunchbox_api, LunchboxApi.Mailer, adapter: BrokenMailer)
 
-    log = log_of_mails(fn -> assert register(conn, "ann@example.com").status == 201 end)
-    assert log =~ "Sending a verify code failed: :auth_failed"
+    log =
+      log_of_mails(fn -> assert request_code("ann@example.com", verifier()).status == 204 end)
+
+    assert log =~ "Sending a login code failed: :auth_failed"
     refute log =~ "ann@example.com"
     refute log =~ ~r/[A-Z2-7]{4}-[A-Z2-7]{4}/
   end
@@ -168,9 +200,46 @@ defmodule LunchboxApiWeb.AccountControllerTest do
   test "all mails together are capped, which is logged" do
     user_fixture("ann@example.com")
     for _ <- 1..100, do: LoginLimiter.allow?(:mails, 100)
-    log = log_of_mails(fn -> assert forgot("ann@example.com").status == 204 end)
-    assert log =~ "Mail limit reached, reset code not sent"
+
+    log =
+      log_of_mails(fn -> assert request_code("ann@example.com", verifier()).status == 204 end)
+
+    assert log =~ "Mail limit reached, login code not sent"
     refute_receive {:email, _}, 50
+  end
+
+  test "mails to strangers are capped per day, so they can't use up the mail users need" do
+    user_fixture("ann@example.com")
+    for _ <- 1..150, do: LoginLimiter.allow_daily?(:new_addresses, 150)
+    send(LoginLimiter, :new_window)
+    :sys.get_state(LoginLimiter)
+    # Same answer as for a user: it doesn't tell who has an account.
+    log = log_of_mails(fn -> assert request_code("new@example.com", verifier()).status == 204 end)
+    assert log =~ "Mail limit reached"
+    refute_receive {:email, _}, 50
+    request_code("ann@example.com", verifier())
+    assert mailed_code("ann@example.com")
+  end
+
+  test "a second email doesn't break the first, and signing in ends both" do
+    phone = verifier()
+    request_code("ann@example.com", phone)
+    first = mailed_code("ann@example.com")
+    request_code("ann@example.com", phone)
+    second = mailed_code("ann@example.com")
+    assert sign_in(first, phone).status == 201
+    assert sign_in(second, phone).status == 422
+  end
+
+  test "asking again gives fresh guesses for the new code only" do
+    phone = verifier()
+    request_code("ann@example.com", phone)
+    first = mailed_code("ann@example.com")
+    for _ <- 1..5, do: sign_in("AAAA-AAAA", phone)
+    request_code("ann@example.com", phone)
+    second = mailed_code("ann@example.com")
+    assert sign_in(first, phone).status == 422
+    assert sign_in(second, phone).status == 201
   end
 
   # Runs `fun` and waits for the background mails it started.
@@ -185,52 +254,15 @@ defmodule LunchboxApiWeb.AccountControllerTest do
     end)
   end
 
-  test "nobody can flood an inbox" do
-    user_fixture("ann@example.com")
-    for _ <- 1..3, do: assert(forgot("ann@example.com").status == 204)
-    assert forgot("ann@example.com").status == 429
+  test "nobody can flood an inbox, until the window ends" do
+    for _ <- 1..3, do: assert(request_code("ann@example.com", verifier()).status == 204)
+    assert request_code("ann@example.com", verifier()).status == 429
     for _ <- 1..3, do: mailed_code("ann@example.com")
     refute_receive {:email, _}, 50
-  end
-
-  test "rejects weak passwords, bad emails and taken emails", %{conn: conn} do
-    assert json_response(register(conn, "a@example.com", "short"), 422)["errors"]["password"]
-    assert json_response(register(conn, "nope"), 422)["errors"]["email"]
-    assert json_response(register(conn, "a@example.com"), 201)
-    assert json_response(register(conn, "A@example.com"), 422)["errors"]["email"]
-  end
-
-  test "login accepts the right password and answers wrong and unknown alike", %{conn: conn} do
-    user_fixture("ann@example.com")
-    assert json_response(login(conn, "Ann@example.com", @password), 201)["data"]["token"]
-    wrong = json_response(login(conn, "ann@example.com", "wrong password!"), 401)
-    assert wrong == json_response(login(conn, "bob@example.com", "wrong password!"), 401)
-    assert json_response(login(conn, %{"a" => 1}, nil), 401)
-  end
-
-  test "guessing is cut off, even with the right password, until the window ends", %{conn: conn} do
-    user_fixture("ann@example.com")
-    for _ <- 1..10, do: assert(login(conn, "ann@example.com", "wrong password!").status == 401)
-    assert login(conn, "ann@example.com", @password).status == 429
 
     send(LoginLimiter, :new_window)
     :sys.get_state(LoginLimiter)
-    assert login(conn, "ann@example.com", @password).status == 201
-  end
-
-  test "sign-ups are capped in total, and only two passwords are hashed at once", %{conn: conn} do
-    LoginLimiter.hashing(fn ->
-      assert register(conn, "a@example.com").status == 201
-
-      LoginLimiter.hashing(fn ->
-        assert register(conn, "b@example.com").status == 503
-        assert login(conn, "a@example.com", @password).status == 503
-      end)
-    end)
-
-    assert register(conn, "b@example.com").status == 201
-    for _ <- 1..50, do: LoginLimiter.allow?(:sign_ups, 50)
-    assert register(conn, "c@example.com").status == 429
+    assert request_code("ann@example.com", verifier()).status == 204
   end
 
   test "the API refuses missing, unknown and expired tokens and the old shared login" do
@@ -261,6 +293,15 @@ defmodule LunchboxApiWeb.AccountControllerTest do
     assert response(delete(conn, "/api/v1/session"), 204)
     assert foods(here).status == 401
     assert foods(elsewhere).status == 200
+  end
+
+  test "signing out everywhere ends all of this user's sessions and nobody else's" do
+    [user, other] = [user_fixture(), user_fixture()]
+    [{:ok, here}, {:ok, stolen}] = for _ <- 1..2, do: Accounts.create_token(user)
+    {:ok, others} = Accounts.create_token(other)
+    conn = put_req_header(build_conn(), "authorization", "Bearer " <> here)
+    assert response(delete(conn, "/api/v1/sessions"), 204)
+    assert [foods(here).status, foods(stolen).status, foods(others).status] == [401, 401, 200]
   end
 
   test "deleting the account removes the user, their foods and tokens, and nobody else's" do

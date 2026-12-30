@@ -4,18 +4,21 @@ defmodule Lunchquest.SignInScreenTest do
 
   alias Lunchquest.{HomeScreen, Session, SignInScreen}
 
+  # Like the server, it only accepts a code together with the secret of the latest request.
   defmodule FakeApi do
-    def sign_in("a@example.com", "right"), do: {:ok, session()}
-    def sign_in("a@example.com", "unverified"), do: {:error, :unverified}
-    def sign_in(_, _), do: {:error, "Wrong email or password."}
-    def register(_, _), do: {:ok, %{"id" => 1, "email" => "a@example.com"}}
-    def verify_email("a@example.com", "ABCD-2345", _password), do: {:ok, session()}
-    def verify_email(_, _, _), do: {:error, "Code is wrong or has expired."}
-    def forgot_password("a@example.com"), do: :ok
-    def forgot_password("busy@example.com"), do: {:error, "Too many attempts."}
-    def reset_password("a@example.com", "ABCD-2345", "a new password"), do: {:ok, session()}
-    defp session, do: %{"id" => 1, "email" => "a@example.com", "token" => "tok"}
+    def request_code("busy@example.com", _verifier), do: {:error, "Too many attempts."}
+    def request_code(_email, verifier), do: Application.put_env(:lunchquest, :verifier, verifier)
+
+    def sign_in("ABCD-2345", verifier) do
+      if verifier == Application.get_env(:lunchquest, :verifier),
+        do: {:ok, %{"id" => 1, "email" => "a@example.com", "token" => "tok"}},
+        else: {:error, "Code is wrong or has expired."}
+    end
+
+    def sign_in(_code, _verifier), do: {:error, "Code is wrong or has expired."}
   end
+
+  @link {:link, %{url: "lunchquest://sign-in#ABCD-2345", source: :running}}
 
   setup do
     dir = Path.join(System.tmp_dir!(), "lunchquest_sign_in_#{System.unique_integer([:positive])}")
@@ -24,86 +27,96 @@ defmodule Lunchquest.SignInScreenTest do
 
     on_exit(fn ->
       File.rm_rf!(dir)
-      Application.delete_env(:lunchquest, :api)
+      for key <- [:api, :verifier], do: Application.delete_env(:lunchquest, key)
     end)
   end
 
-  defp fill(view, password) do
+  defp ask(view, email \\ "a@example.com") do
     view
-    |> render_info({:change, :email, "a@example.com"})
-    |> render_info({:change, :password, password})
-  end
-
-  test "a wrong password shows why, the right one opens the lunchbox and is not stored" do
-    view = mount_screen(SignInScreen)
-    assert_renderable(view)
-    view = view |> fill("wrong") |> render_info({:tap, :go}) |> render_async()
-    assert text(view) =~ "Wrong email or password."
-    assert Session.get() == nil
-
-    view = view |> fill("right") |> render_info({:submit, :go}) |> render_async()
-    assert navigated_to(view) == HomeScreen
-    assert Session.get() == %{"id" => 1, "email" => "a@example.com", "token" => "tok"}
+    |> render_info({:change, :email, email})
+    |> render_info({:tap, :go})
+    |> render_async()
   end
 
   defp enter_code(view, code),
-    do: view |> render_info({:change, :code, code}) |> render_info({:tap, :go}) |> render_async()
+    do:
+      view |> render_info({:change, :code, code}) |> render_info({:submit, :go}) |> render_async()
 
-  test "new users create an account and prove their address with the emailed code" do
-    view = SignInScreen |> mount_screen() |> render_info({:tap, {:step, :sign_up}})
-    assert find(view, :button, text: "Create account")
+  test "the emailed link signs in" do
+    view = mount_screen(SignInScreen)
+    assert_renderable(view)
     assert view |> render_info({:tap, :go}) |> text() =~ "Enter your email"
 
-    view = view |> fill("a long new password") |> render_info({:tap, :go}) |> render_async()
-    assert navigated_to(view) == nil
-    assert Session.get() == nil
+    view = ask(view)
     assert_renderable(view)
-    assert text(view) =~ "code we emailed to a@example.com"
+    assert text(view) =~ "emailed a@example.com"
+    assert Session.get() == nil
 
+    view = view |> render_info(@link) |> render_async()
+    assert navigated_to(view) == HomeScreen
+    assert Session.get() == %{"id" => 1, "email" => "a@example.com", "token" => "tok"}
+    assert Session.pending() == nil
+  end
+
+  test "the code can be typed instead, and a wrong one says so" do
+    view = SignInScreen |> mount_screen() |> ask()
+    assert view |> enter_code(" ") |> text() =~ "Enter the code"
     view = enter_code(view, "WRONG")
     assert text(view) =~ "Code is wrong"
     assert view |> enter_code("ABCD-2345") |> navigated_to() == HomeScreen
-    assert Session.get()["token"] == "tok"
   end
 
-  test "signing in with an unverified address asks for the code and can send another" do
-    view = SignInScreen |> mount_screen() |> fill("unverified")
-    view = view |> render_info({:tap, :go}) |> render_async()
-    assert text(view) =~ "code we emailed"
+  test "the link still works when the phone closed the app meanwhile" do
+    SignInScreen |> mount_screen() |> ask()
+    view = mount_screen(SignInScreen)
+    assert text(view) =~ "emailed a@example.com"
+    assert view |> render_info(@link) |> render_async() |> navigated_to() == HomeScreen
+  end
+
+  test "a link this phone didn't ask for is explained, and other links are ignored" do
+    view = mount_screen(SignInScreen)
+    assert view |> render_info(@link) |> text() =~ "only works on the phone"
+
+    view = ask(view)
+
+    for url <- [
+          "lunchquest://other#ABCD-2345",
+          "lunchquest://sign-in",
+          "https://sign-in#ABCD-2345",
+          "%"
+        ] do
+      view = render_info(view, {:link, %{url: url, source: :running}})
+      refute assigns(view).busy
+    end
+  end
+
+  test "another email keeps the phone's secret, so the first one still works" do
+    view = SignInScreen |> mount_screen() |> ask()
+    pending = Session.pending()
     view = view |> render_info({:tap, :resend}) |> render_async()
-    assert text(view) =~ "code we emailed"
-    assert view |> enter_code("ABCD-2345") |> navigated_to() == HomeScreen
+    assert Session.pending() == pending
+    assert view |> render_info(@link) |> render_async() |> navigated_to() == HomeScreen
   end
 
-  test "a forgotten password is replaced with an emailed code" do
-    view = SignInScreen |> mount_screen() |> render_info({:tap, :forgot})
-    assert text(view) =~ "Enter your email"
-
-    view = view |> fill("old guess") |> render_info({:tap, :forgot}) |> render_async()
-    assert_renderable(view)
-    # Not a promise: the server doesn't tell whether the address has an account.
-    assert text(view) =~ "If a@example.com has an account"
-    assert find(view, :text_field, id: "password").props[:value] in [nil, ""]
-
-    view = render_info(view, {:change, :password, "a new password"})
-    assert view |> enter_code("ABCD-2345") |> navigated_to() == HomeScreen
+  test "a different email gets a secret of its own" do
+    view = SignInScreen |> mount_screen() |> ask() |> render_info({:tap, :start_over})
+    assert find(view, :text_field, id: "email")
+    %{"verifier" => first} = Session.pending()
+    view = ask(view, "b@example.com")
+    assert text(view) =~ "emailed b@example.com"
+    assert Session.pending()["verifier"] != first
   end
 
-  test "a code already received can still be used after a restart or when no more are sent" do
-    view = SignInScreen |> mount_screen() |> render_info({:tap, {:step, :reset}})
-    view = render_info(view, {:change, :email, "busy@example.com"})
-    view = view |> render_info({:tap, :forgot}) |> render_async()
+  test "the link works even when the answer to the request got lost" do
+    view = SignInScreen |> mount_screen() |> ask("busy@example.com")
     assert text(view) =~ "Too many attempts."
-
-    view = fill(view, "a new password")
-    assert view |> enter_code("ABCD-2345") |> navigated_to() == HomeScreen
+    Application.put_env(:lunchquest, :verifier, Session.pending()["verifier"])
+    assert view |> render_info(@link) |> render_async() |> navigated_to() == HomeScreen
   end
 
-  test "a phone that can't store the token says so instead of continuing" do
+  test "a phone that can't store secrets says so instead of continuing" do
     Application.put_env(:mob_secure_store, :dir, "/dev/null/nope")
-    view = SignInScreen |> mount_screen() |> fill("right") |> render_info({:tap, :go})
-    view = render_async(view)
-    assert navigated_to(view) == nil
+    view = SignInScreen |> mount_screen() |> ask()
     assert text(view) =~ "couldn't store"
   end
 end

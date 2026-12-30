@@ -1,6 +1,10 @@
 defmodule LunchboxApi.Accounts do
   @moduledoc """
-  Users, their login tokens and the codes emailed to them.
+  Users, their login tokens and the emailed codes they sign in with. There are no passwords.
+
+  The app makes up a random `verifier`, keeps it, and sends its SHA-256 as the `challenge`
+  when it asks for a code (as PKCE does). The code only works together with the verifier,
+  so an email that is stolen, forwarded or opened by a link scanner signs nobody in.
 
   Tokens are 256 random bits, and only their SHA-256 is stored. Nothing here relies on
   RSA or elliptic curves, which a quantum computer would break, and unlike a JWT a
@@ -14,213 +18,120 @@ defmodule LunchboxApi.Accounts do
 
   require Logger
 
-  alias LunchboxApi.Accounts.{CodeEmail, LoginLimiter, User, UserToken}
+  alias LunchboxApi.Accounts.{CodeEmail, LoginCode, LoginLimiter, User, UserToken}
   alias LunchboxApi.{Mailer, Repo}
 
   @token_bytes 32
   @token_days 60
-  @max_sign_ups 50
-  @code_minutes 15
+  @code_minutes 5
+  @max_guesses 5
   @max_codes_per_email 3
   @max_mails 100
-
-  @doc "Creates an unverified user and emails them a code for `verify_email/3`."
-  def register_user(attrs) do
-    if LoginLimiter.allow?(:sign_ups, @max_sign_ups),
-      do: create_user(attrs),
-      else: {:error, :too_many_requests}
-  end
-
-  defp create_user(attrs) do
-    with {:ok, user} <- LoginLimiter.hashing(fn -> insert_user(attrs) end) do
-      send_code(user.email, "verify")
-      {:ok, user}
-    end
-  end
-
-  defp insert_user(attrs),
-    do: %User{} |> User.registration_changeset(attrs) |> Repo.insert()
-
-  @doc "Checks a login. Unverified users get a new code by email and `{:error, :unverified}`."
-  # The size limit keeps made-up emails from filling the limiter's memory.
-  def authenticate(email, password)
-      when is_binary(email) and byte_size(email) <= 200 and is_binary(password) do
-    email = User.normalize_email(email)
-
-    if LoginLimiter.allow?(email) do
-      LoginLimiter.hashing(fn -> check_password(email, password) end)
-    else
-      {:error, :too_many_requests}
-    end
-  end
-
-  def authenticate(_email, _password), do: {:error, :unauthorized}
-
-  defp check_password(email, password) do
-    user = Repo.get_by(User, email: email)
-
-    if valid_password?(user, password) do
-      LoginLimiter.reset(email)
-      if user.verified_at, do: {:ok, user}, else: resend_code(email)
-    else
-      {:error, :unauthorized}
-    end
-  end
-
-  defp resend_code(email) do
-    send_code(email, "verify")
-    {:error, :unverified}
-  end
-
-  # Spends the same time on unknown emails, so timing doesn't reveal who has an account.
-  defp valid_password?(nil, _password), do: Argon2.no_user_verify()
-  defp valid_password?(user, password), do: Argon2.verify_pass(password, user.password_hash)
+  # Per day: mail to strangers must leave some of the mail service's 300 a day for users.
+  @max_new_addresses 150
 
   @doc """
-  Emails a code for `context`, "verify" or "reset", if `email` has an account.
+  Emails a sign-in code that works for `sign_in/2` with the verifier behind `challenge`.
 
-  Works in the background, so neither the answer nor its timing tells who has one.
+  Works in the background, so neither the answer nor its timing tells who has an account.
   """
-  def send_code(email, context) when is_binary(email) and byte_size(email) <= 200 do
-    email = User.normalize_email(email)
-
-    if LoginLimiter.allow?({:mail, email}, @max_codes_per_email) do
-      Task.Supervisor.start_child(LunchboxApi.TaskSupervisor, fn -> mail_code(email, context) end)
+  def request_code(attrs) do
+    with {:ok, login} <- attrs |> LoginCode.changeset() |> Ecto.Changeset.apply_action(:insert),
+         {:allowed, true} <-
+           {:allowed, LoginLimiter.allow?({:mail, login.email}, @max_codes_per_email)} do
+      Task.Supervisor.start_child(LunchboxApi.TaskSupervisor, fn -> mail_code(login) end)
       :ok
     else
-      {:error, :too_many_requests}
+      {:allowed, false} -> {:error, :too_many_requests}
+      {:error, changeset} -> {:error, changeset}
     end
   end
 
-  def send_code(_email, _context), do: :ok
-
-  defp mail_code(email, context) do
-    with %User{} = user <- Repo.get_by(User, email: email),
-         {:allowed, true} <- {:allowed, LoginLimiter.allow?(:mails, @max_mails)},
-         code = new_code(user, context),
-         {:ok, _} <- email |> CodeEmail.new(context, code) |> Mailer.deliver() do
+  defp mail_code(%LoginCode{email: email} = login) do
+    with true <- may_mail?(email),
+         {:ok, _} <- email |> CodeEmail.new(new_code(login)) |> Mailer.deliver() do
       :ok
     else
-      nil -> :ok
-      {:allowed, false} -> Logger.warning("Mail limit reached, #{context} code not sent")
-      {:error, reason} -> Logger.error("Sending a #{context} code failed: #{inspect(reason)}")
+      false -> Logger.warning("Mail limit reached, login code not sent")
+      {:error, reason} -> Logger.error("Sending a login code failed: #{inspect(reason)}")
     end
   end
 
-  defp new_code(user, context) do
-    Repo.delete_all(
-      from t in UserToken,
-        where:
-          t.user_id == ^user.id and t.context != "session" and t.inserted_at <= ^oldest_code()
-    )
+  defp may_mail?(email) do
+    known? = Repo.exists?(from u in User, where: u.email == ^email)
 
+    (known? or LoginLimiter.allow_daily?(:new_addresses, @max_new_addresses)) and
+      LoginLimiter.allow?(:mails, @max_mails)
+  end
+
+  defp new_code(login) do
+    Repo.delete_all(from c in LoginCode, where: c.inserted_at <= ^oldest_code())
     <<first::binary-size(4), last::binary>> = code = Base.encode32(:crypto.strong_rand_bytes(5))
 
-    Repo.insert!(%UserToken{
-      user_id: user.id,
-      context: context,
-      token_hash: code_hash(context, user.email, code)
-    })
+    # Asking again adds a code: the first email may just be slow.
+    Repo.insert!(%{login | code_hash: code_hash(login.challenge, code)})
 
     first <> "-" <> last
   end
 
   @doc """
-  Marks the user's email as theirs, given the code sent to it.
-
-  Needs the password too: otherwise someone could sign up with another person's address
-  and have its owner switch on that account by entering the code.
+  Exchanges an emailed code for a session token, creating the user on their first sign-in.
   """
-  def verify_email(email, code, password) when is_binary(password),
-    do: use_code("verify", email, code, password)
-
-  def verify_email(_email, _code, _password), do: {:error, :invalid_code}
-
-  @doc "Sets a new password, given the code sent to `email`, and ends all of the user's sessions."
-  def reset_password(email, code, password),
-    do: use_code("reset", email, code, password)
-
-  defp use_code(context, email, code, password)
-       when is_binary(email) and byte_size(email) <= 200 and
-              is_binary(code) and byte_size(code) <= 64 do
-    email = User.normalize_email(email)
-
-    if LoginLimiter.allow?({:code, email}),
-      do: Repo.transaction(fn -> redeem_code(context, email, code, password) end),
-      else: {:error, :too_many_requests}
-  end
-
-  defp use_code(_context, _email, _code, _password), do: {:error, :invalid_code}
-
-  # Rolls back, keeping the code, when the password is refused.
-  defp redeem_code(context, email, code, password) do
-    with {:ok, user} <- take_code(context, email, code),
-         {:ok, user} <- LoginLimiter.hashing(fn -> verify(context, user, password) end) do
-      Repo.delete_all(from t in UserToken, where: t.user_id == ^user.id)
-      user
-    else
-      {:error, reason} -> Repo.rollback(reason)
-    end
-  end
-
-  # Deleting is what claims the code, so two requests can't both use it.
-  defp take_code(context, email, code) do
+  def sign_in(code, verifier)
+      when is_binary(code) and byte_size(code) <= 64 and
+             is_binary(verifier) and byte_size(verifier) <= 128 do
     code = code |> String.upcase() |> String.replace(~r/[\s-]/, "")
+    challenge = verifier |> hash() |> Base.url_encode64(padding: false)
+    hash = code_hash(challenge, code)
 
-    query =
-      from t in UserToken,
-        join: u in User,
-        on: u.id == t.user_id,
-        where: u.email == ^email and t.context == ^context,
-        where: t.token_hash == ^code_hash(context, email, code),
-        where: t.inserted_at > ^oldest_code(),
-        select: u
-
-    case Repo.delete_all(query) do
-      {1, [user]} -> {:ok, user}
-      {0, _} -> {:error, :invalid_code}
+    case Enum.find(count_guess(challenge), &Plug.Crypto.secure_compare(&1.code_hash, hash)) do
+      nil -> {:error, :invalid_code}
+      login -> Repo.transaction(fn -> open_session(login) end)
     end
   end
 
-  defp verify("verify", user, password) do
-    if valid_password?(user, password),
-      do: user |> verified() |> Repo.update(),
-      else: {:error, :unauthorized}
+  def sign_in(_code, _verifier), do: {:error, :invalid_code}
+
+  # Counts before comparing, so parallel guesses can't get past the limit.
+  defp count_guess(challenge) do
+    live =
+      from c in LoginCode,
+        where: c.challenge == ^challenge and c.attempts < @max_guesses,
+        where: c.inserted_at > ^oldest_code(),
+        select: c
+
+    {_count, logins} = Repo.update_all(live, inc: [attempts: 1])
+    logins
   end
 
-  # A reset code proves the user reads this mailbox just as well.
-  defp verify("reset", user, password),
-    do: user |> verified() |> User.password_changeset(%{password: password}) |> Repo.update()
+  defp open_session(%LoginCode{challenge: challenge, email: email}) do
+    # Deleting is what claims the code, so two requests can't both use it.
+    case Repo.delete_all(from c in LoginCode, where: c.challenge == ^challenge) do
+      {count, _} when count > 0 ->
+        Repo.insert!(%User{email: email}, on_conflict: :nothing, conflict_target: :email)
+        user = Repo.get_by!(User, email: email)
+        {:ok, token} = create_token(user)
+        {user, token}
 
-  defp verified(user),
-    do: Ecto.Changeset.change(user, verified_at: NaiveDateTime.utc_now(:second))
+      {0, _} ->
+        Repo.rollback(:invalid_code)
+    end
+  end
 
-  defp code_hash(context, email, code) do
+  defp code_hash(challenge, code) do
     secret = LunchboxApiWeb.Endpoint.config(:secret_key_base)
-    :crypto.mac(:hmac, :sha256, secret, Enum.join([context, email, code], "\n"))
+    :crypto.mac(:hmac, :sha256, secret, Enum.join(["login", challenge, code], "\n"))
   end
 
-  @doc """
-  Creates a token for `user`. This is the only time the raw token exists on the server.
+  @doc "Creates a token for `user`. This is the only time the raw token exists on the server."
+  def create_token(%User{id: id}) do
+    Repo.delete_all(
+      from t in UserToken, where: t.user_id == ^id and t.inserted_at <= ^oldest_valid()
+    )
 
-  Refused if the password changed since `user` was loaded, or a login racing with a reset
-  would survive it. The lock makes one wait for the other.
-  """
-  def create_token(%User{id: id, password_hash: password_hash}) do
-    current = from u in User, where: u.id == ^id and u.password_hash == ^password_hash
-
-    Repo.transaction(fn ->
-      if !Repo.one(from u in current, select: u.id, lock: "FOR UPDATE"),
-        do: Repo.rollback(:unauthorized)
-
-      Repo.delete_all(
-        from t in UserToken, where: t.user_id == ^id and t.inserted_at <= ^oldest_valid()
-      )
-
-      token = @token_bytes |> :crypto.strong_rand_bytes() |> Base.url_encode64(padding: false)
-      Repo.insert!(%UserToken{user_id: id, token_hash: hash(token)})
-      token
-    end)
+    token = @token_bytes |> :crypto.strong_rand_bytes() |> Base.url_encode64(padding: false)
+    Repo.insert!(%UserToken{user_id: id, token_hash: hash(token)})
+    {:ok, token}
   end
 
   @doc "Returns the user a live token belongs to, or nil."
@@ -229,13 +140,19 @@ defmodule LunchboxApi.Accounts do
       from u in User,
         join: t in UserToken,
         on: t.user_id == u.id,
-        where: t.token_hash == ^hash(token) and t.context == "session",
+        where: t.token_hash == ^hash(token),
         where: t.inserted_at > ^oldest_valid()
     )
   end
 
   def delete_token(token) do
     Repo.delete_all(from t in UserToken, where: t.token_hash == ^hash(token))
+    :ok
+  end
+
+  @doc "Signs the user out on every device, for when one is lost."
+  def delete_all_tokens(%User{id: id}) do
+    Repo.delete_all(from t in UserToken, where: t.user_id == ^id)
     :ok
   end
 

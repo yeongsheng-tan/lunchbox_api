@@ -20,8 +20,9 @@ Never put passwords, SMTP keys, codes or tokens in this repo, a chat or your she
 | `SMTP_USERNAME` | Brevo's SMTP login, `...@smtp-brevo.com` |
 | `SMTP_PASSWORD` | Brevo SMTP key, `xsmtpsib-...` |
 | `MAIL_FROM` | A sender verified in Brevo |
+| `PUBLIC_HOST` | Optional. The host emailed sign-in links point to. Default: `yellow-grubby-xenopus.gigalixirapp.com` |
 
-All but `DATABASE_URL` are required by `config/runtime.exs`: without them the app refuses to start. `config:set` restarts the app unless you add `--no-restart`. Values can't be read back.
+All but `DATABASE_URL` and `PUBLIC_HOST` are required by `config/runtime.exs`: without them the app refuses to start. `config:set` restarts the app unless you add `--no-restart`. Values can't be read back.
 
 ## 2. Postgres certificate and TLS
 
@@ -101,8 +102,10 @@ Gigalixir has no mail service. [Brevo](https://www.brevo.com/free-smtp-server/) 
 
 Good to know:
 
-- The key expires after 90 days without use. No sign-ups or resets for that long means no mail.
-- **To replace a key:** generate a new one, repeat steps 4 and 5, check that a reset mail arrives (section 5), then delete the old one.
+- The key expires after 90 days without use. No sign-ins for that long means no mail.
+- **To replace a key:** generate a new one, repeat steps 4 and 5, check that a sign-in mail arrives (section 5), then delete the old one.
+- **Turn off click tracking** if links in the mail don't start with `https://yellow-grubby-xenopus.gigalixirapp.com/sign-in#`: Brevo then sends people through its own address.
+- To save the 300 mails a day for existing users, the app sends at most 150 a day to addresses without an account.
 - Without your own domain, Brevo changes the sender to `...@<number>.brevosend.com`. Mail may land in spam. Verify a domain in Brevo before real users sign up.
 
 ## 4. Deploy and migrate
@@ -114,7 +117,14 @@ gigalixir ps                 # wait for "Healthy" and the new "sha"
 gigalixir ps:migrate
 ```
 
-Until the migration has run, the API answers 500 (`relation "users" does not exist` in the logs).
+Migrate as soon as the new version is healthy: until then, anything that needs a new table or column fails (`does not exist` in the logs).
+
+**The release that removes passwords** (migration `20261230010000`):
+
+- Until it has migrated, asking for a sign-in link answers 204 but sends nothing. Users who are signed in don't notice.
+- It deletes all password hashes for good. Users, foods and sessions stay.
+- Apps built before it can't sign in any more. Rebuild them with `--native`, which also teaches them to open the emailed link.
+- To go back to the old version, roll back this migration too. Everybody then has to reset their password by email.
 
 `ps:migrate` uses SSH. Add `~/.ssh/id_ed25519.pub` in the [console](https://console.gigalixir.com): the CLI can't add keys any more. Remove keys of computers you no longer have, since each one can open a shell in production.
 
@@ -144,28 +154,29 @@ Needs [HTTPie](https://httpie.io/cli). `test_server.sh` is only for a local serv
    https --print=h -A bearer -a x $URL/api/v1/foods | head -1
    http --print=h http://$GIGALIXIR_APP.gigalixirapp.com/api/v1/foods | head -1     # 301 to https
    ```
-2. **Sign-up and mail:**
+2. **Mail and sign-in.** There are no passwords; a new address gets its account on the first sign-in. The code only works with the `VERIFIER` that was made up before asking:
    ```bash
-   read -r "EMAIL?Email: "; read -rs "PW?Password (12+ characters): "; echo
-   https POST $URL/api/v1/users "user[email]=$EMAIL" "user[password]=$PW"                             # 201
+   read -r "EMAIL?Email: "
+   VERIFIER=$(openssl rand -hex 32)
+   CHALLENGE=$(printf %s "$VERIFIER" | openssl dgst -sha256 -binary | openssl base64 | tr '+/' '-_' | tr -d '=')
+   https --print=h POST $URL/api/v1/login "login[email]=$EMAIL" "login[challenge]=$CHALLENGE" | head -1     # 204
    read -r "CODE?Code from the email: "
-   TOKEN=$(https -b POST $URL/api/v1/users/verify "user[email]=$EMAIL" "user[code]=$CODE" "user[password]=$PW" | jq -r .data.token)
+   TOKEN=$(https -b POST $URL/api/v1/session "login[code]=$CODE" "login[verifier]=$VERIFIER" | jq -r .data.token)
    ```
-3. **Foods**, then log out:
+   Also open the link in the email. The page should show the same code and an **Open Lunchquest** button.
+3. **Foods:**
    ```bash
    https -A bearer -a "$TOKEN" POST $URL/api/v1/foods 'food[name]=coffee' 'food[status]=roasted'      # 201
    https -A bearer -a "$TOKEN" $URL/api/v1/foods                                                      # 200
-   https -A bearer -a "$TOKEN" DELETE $URL/api/v1/session                                             # 204
    ```
-4. **Password reset**, which also ends every session and verifies the email:
+4. **Sign out.** `/session` ends only this session, `/sessions` all of them, on every device:
    ```bash
-   https POST $URL/api/v1/password/forgot "user[email]=$EMAIL"                                        # 204
-   read -r "CODE?Code from the email: "; read -rs "PW?New password: "; echo
-   https --print=h POST $URL/api/v1/password/reset "user[email]=$EMAIL" "user[code]=$CODE" "user[password]=$PW" | head -1   # 201
+   https -A bearer -a "$TOKEN" DELETE $URL/api/v1/session                                             # 204
+   https --print=h -A bearer -a "$TOKEN" $URL/api/v1/foods | head -1                                  # 401
    ```
 5. **The app against production:** see [Test against production](../mobile/lunchquest/README.md#test-against-production).
 
-**No email?** 201 and 204 only mean the request was accepted. Look for the send error, then ask for another code (at most 3 per 5 minutes; codes last 15):
+**No email?** 204 only means the request was accepted. Look for the send error, then ask for another code (at most 3 per 5 minutes; each lasts 5 minutes and allows 5 wrong tries):
 
 ```bash
 gigalixir logs -t -n 200 | grep -E 'code failed|Mail limit'
@@ -174,6 +185,8 @@ gigalixir logs -t -n 200 | grep -E 'code failed|Mail limit'
 `:auth_failed` = Brevo refused the login, for any of the reasons in section 3, step 4. No error = Brevo took the mail: check spam, then Brevo's own log.
 
 ### First run, 2026-12-29
+
+Before passwords were removed. The passwordless version has not been run in production yet.
 
 | Step | Result |
 |---|---|
