@@ -1,6 +1,44 @@
 {
   "lockfile_version": "1",
   "packages": {
+    "android-tools@37.0.1": {
+      "last_modified": "2026-12-29T14:48:51Z",
+      "resolved": "github:NixOS/nixpkgs/6c59ec34264d197018d9025e28ee7dbfca99c74b#android-tools",
+      "source": "devbox-search",
+      "version": "37.0.1",
+      "systems": {
+        "aarch64-darwin": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/6wp97yk4ab8jvfiqnb80gb68cvz5s4r8-android-tools-37.0.1",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/6wp97yk4ab8jvfiqnb80gb68cvz5s4r8-android-tools-37.0.1"
+        },
+        "aarch64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/dfg6a1z4vl2wyrryzvyb7qsbs9fvkyxq-android-tools-37.0.1",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/dfg6a1z4vl2wyrryzvyb7qsbs9fvkyxq-android-tools-37.0.1"
+        },
+        "x86_64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/54nm9wqnvbqsmim7brkmy36x1dwdxiq1-android-tools-37.0.1",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/54nm9wqnvbqsmim7brkmy36x1dwdxiq1-android-tools-37.0.1"
+        }
+      }
+    },
     "beam29Packages.elixir_1_20@1.20.5": {
       "last_modified": "2026-12-14T13:55:37Z",
       "resolved": "github:NixOS/nixpkgs/898d20eb25585b8c1943adfe41b3da52a14f4575#beam29Packages.elixir_1_20",
@@ -355,6 +393,94 @@
             }
           ],
           "store_path": "/nix/store/kb6szy3d796pycbdf9292hjpd2m51jxk-postgresql-19.0"
+        }
+      }
+    },
+    "temurin-bin-17@17.0.20": {
+      "last_modified": "2026-11-19T13:46:25Z",
+      "resolved": "github:NixOS/nixpkgs/19cfded70b91ca0981373973c5b1efffdd4d6647#temurin-bin-17",
+      "source": "devbox-search",
+      "version": "17.0.20",
+      "systems": {
+        "aarch64-darwin": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/ans0cyr832ccrvik2dzlwm3wsb0280m4-temurin-bin-17.0.20",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/ans0cyr832ccrvik2dzlwm3wsb0280m4-temurin-bin-17.0.20"
+        },
+        "aarch64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/1j87pqcn4nm019hx7d5sxlydhrhm4lc3-temurin-bin-17.0.20",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/1j87pqcn4nm019hx7d5sxlydhrhm4lc3-temurin-bin-17.0.20"
+        },
+        "x86_64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/x1mhgmqlgljnmsjv2xm4k21kqkq51z94-temurin-bin-17.0.20",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/x1mhgmqlgljnmsjv2xm4k21kqkq51z94-temurin-bin-17.0.20"
+        }
+      }
+    },
+    "zig@0.17.0": {
+      "last_modified": "2026-11-04T21:12:09Z",
+      "resolved": "github:NixOS/nixpkgs/6dadaf4375be35033e1c84395adbd53ff5fded96#zig",
+      "source": "devbox-search",
+      "version": "0.17.0",
+      "systems": {
+        "aarch64-darwin": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/hna5xx0f2igssp4xaix69avnf6azfdk7-zig-0.17.0",
+              "default": true
+            },
+            {
+              "name": "doc",
+              "path": "/nix/store/rgfj78f6rnkrsvvk0dbiqpb077am4hvk-zig-0.17.0-doc"
+            }
+          ],
+          "store_path": "/nix/store/hna5xx0f2igssp4xaix69avnf6azfdk7-zig-0.17.0"
+        },
+        "aarch64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/3nnbd0shbanki18i8mahbfv2iqgxkyxs-zig-0.17.0",
+              "default": true
+            },
+            {
+              "name": "doc",
+              "path": "/nix/store/ny2wihmzg0s9wl600yaix1xisfdgdrr3-zig-0.17.0-doc"
+            }
+          ],
+          "store_path": "/nix/store/3nnbd0shbanki18i8mahbfv2iqgxkyxs-zig-0.17.0"
+        },
+        "x86_64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/bh36r8iv38v7k3jdn4fa302xlm1hks8k-zig-0.17.0",
+              "default": true
+            },
+            {
+              "name": "doc",
+              "path": "/nix/store/491dmnmkzsidgpj0lzv92azij4p3cybp-zig-0.17.0-doc"
+            }
+          ],
+          "store_path": "/nix/store/bh36r8iv38v7k3jdn4fa302xlm1hks8k-zig-0.17.0"
         }
       }
     }

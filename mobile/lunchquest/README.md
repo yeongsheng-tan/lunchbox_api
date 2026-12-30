@@ -18,7 +18,16 @@ The `lunchquest://` scheme is set in `mob.exs`. After changing it, build with `-
 
 ## Run
 
-Needs Zig 0.17.0, Java 17, Android NDK 27.2.12479018, Xcode 26+ (`mix mob.doctor` checks).
+`devbox shell`, in the repo root, brings Elixir 1.20.5, Zig 0.17.0, Java 17 and `adb`. Install yourself: Xcode 26+, and the Android SDK with platform 36, NDK 27.2.12479018 and the emulator. `mix mob.doctor` checks.
+
+In that shell, before building for iOS, or it picks up Nix's `xcrun`:
+
+```bash
+unset DEVELOPER_DIR SDKROOT
+export PATH=/usr/bin:$PATH
+```
+
+`mix mob.doctor` warns about *Android runtime start*: `MainActivity` still starts the BEAM itself. Only matters for plugins that start the app in the background.
 
 ### Test against the local API
 
@@ -44,8 +53,6 @@ Needs Zig 0.17.0, Java 17, Android NDK 27.2.12479018, Xcode 26+ (`mix mob.doctor
 4. Enter any email in the app. No mail is sent in dev: type the code from <http://localhost:4000/dev/mailbox> (`BASIC_AUTH_USERNAME` / `BASIC_AUTH_PASSWORD`).
 
 `mix test` runs the app's tests without a device. End-to-end test and linting: see [Testing and linting](../../docs/testing.md).
-
-In the repo's devbox shell, first run `unset DEVELOPER_DIR SDKROOT` and `export PATH=/usr/bin:$PATH`, or the iOS build picks up Nix's `xcrun`.
 
 ### Test against production
 

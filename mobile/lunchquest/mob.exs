@@ -13,7 +13,7 @@ config :mob_dev,
   # Path to the mob library repo (native source files for iOS/Android builds).
   mob_dir: Path.join(File.cwd!(), "deps/mob"),
 
-  # Path to your Elixir lib dir (e.g. ~/.local/share/mise/installs/elixir/1.18.4-otp-28/lib).
+  # Path to your Elixir lib dir (default: the Elixir running mix, from devbox).
   elixir_lib: System.get_env("MOB_ELIXIR_LIB", :code.lib_dir(:elixir) |> to_string() |> Path.dirname()),
 
   # iOS devices, stamped into the built app's Info.plist (overriding

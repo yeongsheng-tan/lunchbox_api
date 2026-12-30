@@ -11,7 +11,7 @@ How it is built, with diagrams: `arc42-architecture.md`. Why: `docs/adr/`. **Bef
 - **Database**: PostgreSQL
 - **ORM**: Ecto with SQL adapter
 - **Authentication**: Passwordless: emailed link or code, then per-user bearer tokens (dev dashboard and mailbox: HTTP Basic Auth)
-- **Development Environment**: Devbox with Node.js 26
+- **Development Environment**: Devbox with Node.js 26, and Zig, Java 17 and `adb` for the mobile app
 - **Deployment**: Gigalixir (cloud platform)
 
 ## Project Structure

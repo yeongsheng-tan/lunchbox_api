@@ -394,6 +394,7 @@ Checked with every test run: the rules behind [Security](docs/adr/0006-passwordl
 | Gigalixir changes its database authority | The server can't reach its database | [Runbook](docs/production.md#2-postgres-certificate-and-tls) |
 | Somebody keeps requesting codes for an address | Its owner can't sign in, for up to a day: 10 mails a day per address. Sessions they have go on | Open. The limit protects everyone else: [ADR 9](docs/adr/0009-mail-limits-in-memory.md) |
 | Mob is young | Updates may break the app | Versions are fixed in `mix.lock`, end-to-end test on both platforms |
+| Google Play raises its minimum every year | From 2027-08-31 it refuses updates below `targetSdk` 37; the app has 36 | `mix mob.doctor` warns. On 37, reaching a local API needs the `ACCESS_LOCAL_NETWORK` permission |
 
 **Debt**
 

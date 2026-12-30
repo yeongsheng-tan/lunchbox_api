@@ -20,6 +20,27 @@ defmodule Lunchquest.BuildSettingsTest do
     assert ios == @app_id
   end
 
+  test "the app, the server, devbox and Gigalixir use the same Elixir" do
+    versions =
+      for {file, pattern} <- [
+            {"mix.exs", ~r/elixir: "~> ([\d.]+)"/},
+            {"../../mix.exs", ~r/elixir: "~> ([\d.]+)"/},
+            {"../../devbox.jsonc", ~r/elixir_\d+_\d+": "([\d.]+)"/},
+            {"../../elixir_buildpack.config", ~r/^elixir_version=([\d.]+)/m}
+          ] do
+        [_, version] = Regex.run(pattern, File.read!(file))
+        {file, version}
+      end
+
+    assert [_only] = Enum.uniq_by(versions, fn {_file, version} -> version end)
+  end
+
+  test "Google Play accepts the Android version the app targets" do
+    [_, target] = Regex.run(~r/^\s*targetSdk (\d+)/m, File.read!("android/app/build.gradle"))
+    # Play's minimum since 2026-08-31. From 2027-08-31 it is 37.
+    assert String.to_integer(target) >= 36
+  end
+
   test "the server's sign-in page opens links this app is registered for" do
     page = File.read!("../../lib/lunchbox_api_web/controllers/sign_in_controller.ex")
     [_, scheme] = Regex.run(~r{"(\w+)://sign-in#"}, page)

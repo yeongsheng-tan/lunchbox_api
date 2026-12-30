@@ -3,6 +3,8 @@
 
 export PS1="(devbox)$PS1"
 export NODE_HOME="$(readlink -f "$(command -v node)" | sed -E 's/\/bin\/node//g')"
+# Gradle and macOS's /usr/bin/java stub both follow JAVA_HOME
+export JAVA_HOME="$(readlink -f "$(command -v java)" | sed -E 's/\/bin\/java//g')"
 export SOURCE_REPO_NAME=${PWD##*/}
 
 RULE="$(printf '─%.0s' {1..72})"
@@ -14,6 +16,8 @@ row "devbox"    "$(devbox version)"
 row "node"      "$(node --version)"
 row "node home" "$NODE_HOME"
 row "elixir"    "$(elixir --short-version)"
+row "java"      "$JAVA_HOME"
+row "zig"       "$(zig version)"
 row "postgres"  "$(postgres --version | awk '{print $NF}')"
 echo "$RULE"
 unset RULE; unset -f row

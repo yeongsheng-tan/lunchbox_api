@@ -4,6 +4,7 @@
 |---|---|---|
 | Web API tests | `test/` | Postgres |
 | Mobile app tests | `mobile/lunchquest/test/` | Nothing: no device, API or database |
+| Android's own Kotlin tests | `mobile/lunchquest/android/app/src/` | A first `--native` build; an emulator for the UI tests |
 | API smoke test | `test_server.sh` | Postgres, running local API, HTTPie |
 | Mobile end-to-end test | `mobile/lunchquest/e2e/` | Postgres, running local API, a simulator or emulator |
 | Lint, format, dependency audit | both projects | Nothing |
@@ -70,6 +71,14 @@ mix test            # add --cover for coverage
 
 Warnings that `mob_nif` can't be loaded are normal: that part only exists on a device.
 
+After changing `android/`, such as `targetSdk` or a library, also run its Kotlin tests:
+
+```bash
+cd mobile/lunchquest/android
+./gradlew testDebugUnitTest            # no device
+./gradlew connectedDebugAndroidTest    # on a running emulator. Best with the Android version of `targetSdk`
+```
+
 ## 4. Lint, format and audit
 
 | Check | Web API (repo root) | Mobile app (`mobile/lunchquest`) |
@@ -115,7 +124,7 @@ From the repo root, with Postgres running. It stops at the first failure:
 
 ## 6. API smoke test
 
-Checks a running server from the outside: home page, sign-in with an emailed code, foods and time. It deletes its test account at the end.
+Checks a running server from the outside: home page, sign-in with an emailed code, foods and time. It deletes its test account at the end. It uses the newest code in the dev mailbox, so don't run it during the end-to-end test. Read its output: a ⚠️ doesn't change the exit code.
 
 ```bash
 mix ecto.migrate && mix phx.server     # terminal 1
@@ -147,7 +156,12 @@ mix run --no-start e2e/account_flow.exs ios <id>
 xcrun simctl shutdown "Lunchquest E2E" && xcrun simctl delete "Lunchquest E2E"
 ```
 
-All simulators share one folder for the app's Elixir code (`~/.mob/runtime/ios-sim`). So afterwards, deploy the production build to your own simulator again, or it runs the local one at its next start.
+All simulators share one folder for the app's Elixir code (`~/.mob/runtime/ios-sim`), so your own simulator would run the local build at its next start. Before the commands above, give the test its own folder:
+
+```bash
+export MOB_SIM_RUNTIME_DIR=$(mktemp -d)
+export SIMCTL_CHILD_MOB_SIM_RUNTIME_DIR=$MOB_SIM_RUNTIME_DIR     # for when the test reopens the app
+```
 
 Starting devices, and the first `--native` build, are in the [app's README](../mobile/lunchquest/README.md#test-against-the-local-api).
 
