@@ -10,6 +10,22 @@
 
 There is no CI: run these before you push. For production, see the [smoke test in the runbook](production.md#5-smoke-test-production).
 
+## Where to look things up
+
+The tests are the reference: unlike these docs, they fail when they are wrong.
+
+| Question | Test |
+|---|---|
+| Which endpoints exist, and which need a token? | [`api_contract_test.exs`](../test/lunchbox_api_web/api_contract_test.exs) |
+| Sign-in rules: how long, how often, what is stored? | [`account_controller_test.exs`](../test/lunchbox_api_web/controllers/account_controller_test.exs) |
+| What does production need to start, and how is it secured? | [`prod_config_test.exs`](../test/lunchbox_api/prod_config_test.exs) |
+| Are the migrations safe to undo? | [`release_test.exs`](../test/lunchbox_api/release_test.exs) |
+| Which app settings must match across iOS, Android and the server? | [`build_settings_test.exs`](../mobile/lunchquest/test/lunchquest/build_settings_test.exs) |
+| What does the app say when something goes wrong? | [`api_test.exs`](../mobile/lunchquest/test/lunchquest/api_test.exs) |
+| What works on a real device? | [`account_flow.exs`](../mobile/lunchquest/e2e/account_flow.exs) |
+
+`api_contract_test.exs` also checks the docs: endpoints and linked files must exist, and the runbook must list every production setting.
+
 ## 1. Start Postgres
 
 ```bash
@@ -39,13 +55,13 @@ mix test --cover                                                        # with c
 - Changed `BASIC_AUTH_*`? Run `MIX_ENV=test mix compile --force` first: they are read when compiling.
 - `prod_config_test.exs` checks the production database certificate and mail settings, without connecting.
 - `release_test.exs` really rolls back and reruns the account migrations, inside a transaction, so nothing stays changed.
-- `--cover` fails below 90%, Elixir's default. We are at 90.4% (2026-12-30), so new code needs tests. `mix.exs` excludes what can't be measured: compile-time macros, generated `Inspect` code and the test helpers.
+- `--cover` fails below the threshold in `mix.exs` (95%), in the app too. `ignore_modules` there says what isn't measured, and why.
 
 ## 3. Mobile app tests
 
 ```bash
 cd mobile/lunchquest
-mix test
+mix test            # add --cover for coverage
 ```
 
 Warnings that `mob_nif` can't be loaded are normal: that part only exists on a device.
@@ -86,7 +102,7 @@ From the repo root, with Postgres running. It stops at the first failure:
   mix hex.audit
   cd mobile/lunchquest
   mix format --check-formatted
-  mix test
+  mix test --cover
   mix credo --strict
   mix credo suggest --working-dir ../..
   mix hex.audit
@@ -104,16 +120,7 @@ bash test_server.sh                    # terminal 2, from the repo root. Needs `
 
 ## 7. Mobile end-to-end test
 
-`e2e/account_flow.exs` drives the real app on a device against the local API and checks every step:
-
-1. Enter an email, and get asked for the emailed link or code
-2. A wrong code is refused
-3. The link, opened by the operating system, creates the account and opens an empty lunchbox
-4. Pack a food, eat it, earn XP
-5. Sign out, and sign in again with a typed code: the food is still there
-6. Sign out on all devices, and sign in once more
-7. Delete the account
-8. No tap went unhandled
+`e2e/account_flow.exs` drives the real app on a device against the local API: signing in by link and by code, foods, reopening the app, signing out and deleting the account. Its steps read as a list of what users can rely on.
 
 On a simulator, it answers iOS's "Open in Lunchquest?" in advance. It reads the codes from the dev mailbox and removes its account again, unless it fails halfway.
 
@@ -148,16 +155,16 @@ Each step prints `ok`. On a failure it prints `FAIL` with the step and what the 
 | `can't read .../dev/mailbox` | Start the local API. Changed `BASIC_AUTH_*`? Set the same values here |
 | `The lunchbox server answered 500` | Open <http://localhost:4000> for the reason. Often "You must restart your server", after `mix.lock` or config changed |
 
-To add a check, add a `step` in `run/1`. `tap` presses a button by its `on_tap` tag, `type` fills a field, and `until` waits up to 8 seconds for something to become true.
+To add a check, add a `step` in `run/2`. `tap` presses a button by its `on_tap` tag, `type` fills a field, and `until` waits up to 8 seconds for something to become true.
 
 ### Not covered automatically
 
 - Typing on the real keyboard, layout and looks: the script sends events straight to the app. Look at the screens yourself after changing them.
-- Staying signed in after a restart, and sessions revoked from elsewhere.
+- Sessions revoked from elsewhere: only in the unit tests.
 - The web page behind the emailed link, and a link that starts a closed app. Try both by hand:
   ```bash
   xcrun simctl openurl booted 'http://localhost:4000/sign-in#ABCD-2345'     # the page, with a made-up code
   xcrun simctl openurl booted 'lunchquest://sign-in#ABCD-2345'              # straight into the app
   adb shell am start -a android.intent.action.VIEW -d "'lunchquest://sign-in#ABCD-2345'"
   ```
-- Physical phones, store builds, and the app against production.
+- Physical phones, store builds, and the app against production. That includes https on Android, which needs the bundled certificates to load at startup.

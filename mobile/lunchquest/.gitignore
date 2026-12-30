@@ -40,3 +40,7 @@ xcuserdata/
 
 # macOS
 .DS_Store
+
+# mix test: coverage reports, temporary files
+/cover/
+/tmp/

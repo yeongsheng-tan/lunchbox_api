@@ -5,7 +5,11 @@ defmodule Lunchquest.HomeScreenTest do
   alias Lunchquest.{HomeScreen, Session, SignInScreen}
 
   defmodule FakeApi do
-    def list_foods, do: Application.get_env(:lunchquest, :fake_foods)
+    def list_foods do
+      with :crash <- Application.get_env(:lunchquest, :fake_foods), do: exit(:crash)
+    end
+
+    def create_food("crash"), do: exit(:crash)
     def create_food("boom"), do: {:error, "The lunchbox server answered 500."}
     def create_food(name), do: {:ok, %{"id" => 9, "name" => name, "status" => "packed"}}
     def set_status(id, status), do: {:ok, %{"id" => id, "name" => "Apple", "status" => status}}
@@ -90,6 +94,66 @@ defmodule Lunchquest.HomeScreenTest do
     assert assigns(view).progress.xp == 0
     assert text(view) =~ "answered 500"
     assert_received {:haptic, :error}
+  end
+
+  test "the keyboard's return key packs too, but not before the list has loaded" do
+    view = HomeScreen |> mount_screen() |> render_info({:change, :draft, "Ramen"})
+    assert view |> render_info({:submit, :add}) |> assigns() |> Map.fetch!(:busy) == MapSet.new()
+    view = view |> render_async() |> render_info({:submit, :add}) |> render_async()
+    assert text(view) =~ "Ramen"
+  end
+
+  @tag :capture_log
+  test "a crashed request is reported, and the app goes on" do
+    view = open() |> render_info({:change, :draft, "crash"}) |> render_info({:tap, :add})
+    view = render_async(view)
+    assert text(view) =~ "Something went wrong. Try again."
+    assert assigns(view).draft == "crash"
+
+    Application.put_env(:lunchquest, :fake_foods, :crash)
+    assert text(open()) =~ "Something went wrong."
+  end
+
+  test "the reminder is opt-in, asks for permission, and is one notification for noon tomorrow" do
+    Lunchquest.FakeNative.install(:ios)
+    view = open()
+    refute_received {:native, :notify_schedule, _}
+
+    view = render_info(view, {:change, :reminder, true})
+    assert_received {:native, :request_permission, [:notifications]}
+    refute assigns(view).reminder
+
+    today = Date.from_erl!(:erlang.date())
+    view = render_info(view, {:permission, :notifications, :granted})
+    assert assigns(view).reminder
+    assert_received {:native, :notify_schedule, [json]}
+    %{"id" => id, "trigger_at" => at} = json |> IO.iodata_to_binary() |> JSON.decode!()
+    {date, time} = :calendar.system_time_to_local_time(at, :second)
+    assert time == {12, 0, 0}
+    # 2 when midnight passed just now.
+    assert Date.diff(Date.from_erl!(date), today) in [1, 2]
+
+    # Opening the app again moves the same reminder instead of adding one.
+    open()
+    assert_received {:native, :notify_schedule, [json]}
+    assert %{"id" => ^id} = json |> IO.iodata_to_binary() |> JSON.decode!()
+
+    view = render_info(view, {:change, :reminder, false})
+    refute assigns(view).reminder
+    assert_received {:native, :notify_cancel, [^id]}
+  end
+
+  test "signing out cancels the reminder" do
+    Lunchquest.FakeNative.install(:ios)
+    view = open() |> render_info({:permission, :notifications, :granted})
+    view |> render_info({:tap, :sign_out}) |> render_async()
+    assert_received {:native, :notify_cancel, [_]}
+    refute Mob.State.get(:reminder)
+  end
+
+  test "messages it doesn't know don't crash the screen" do
+    view = open()
+    assert view |> render_info(:whatever) |> assigns() == assigns(view)
   end
 
   test "a double tap on Eat pays once" do

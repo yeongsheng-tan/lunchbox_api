@@ -4,12 +4,13 @@
 #
 # With several devices running, pass the id from `mix mob.devices`.
 #
-# Signs up by opening the emailed link, packs and eats a food, signs out, signs in with the typed
-# code and deletes the account again. Reads the emails from the API's dev mailbox. Exits with 1
-# on failure.
+# The steps in run/2 tell what a user can rely on. Reads the emails from the API's dev mailbox,
+# restarts the app twice and deletes its account again. Exits with 1 on failure.
 
 defmodule E2E do
   alias Lunchquest.{HomeScreen, SignInScreen}
+
+  @app_id "com.lunchquest.app"
 
   def run(platform, device) do
     node = connect(platform, device)
@@ -27,6 +28,14 @@ defmodule E2E do
 
     # An aborted run may have left the app waiting for a code.
     tap(:start_over)
+
+    step("a refused email isn't claimed as sent, also not by a reopened app", fn ->
+      type(:email, "nope")
+      tap(:go)
+      refused? = until(fn -> assigns().error =~ "must be an email address" end)
+      reopen(platform, device)
+      refused? and until(fn -> screen() == SignInScreen and assigns().pending == nil end)
+    end)
 
     step("entering an email asks for the link or code", fn ->
       type(:email, email)
@@ -55,6 +64,16 @@ defmodule E2E do
       xp = assigns().progress.xp
       tap({:set_status, id, "eaten"})
       until(fn -> assigns().progress.xp > xp and hd(assigns().foods)["status"] == "eaten" end)
+    end)
+
+    step("reopening the app keeps the user signed in, with their foods and XP", fn ->
+      xp = assigns().progress.xp
+      reopen(platform, device)
+
+      until(fn ->
+        screen() == HomeScreen and assigns().progress.xp == xp and
+          match?([%{"name" => "Ramen", "status" => "eaten"}], assigns().foods)
+      end)
     end)
 
     step("signing out leads to the sign-in screen", fn ->
@@ -110,13 +129,51 @@ defmodule E2E do
     node
   end
 
-  # Through the operating system, like a tap in the browser.
-  defp open_link("ios", device, url) do
+  # Closes the app and starts it again, as `mix mob.deploy` does.
+  defp reopen(platform, device) do
+    node = Process.get(:node)
+    {:ok, names} = :erl_epmd.names({127, 0, 0, 1})
+    [name | _] = String.split("#{node}", "@")
+    {_, port} = List.keyfind(names, to_charlist(name), 0)
+    # When none was named and several are running, the connected app's own device.
+    own = name |> String.replace_prefix("lunchquest_#{platform}_", "") |> String.replace("_", "-")
+    device = if device == "", do: own, else: device
+    old = :rpc.call(node, :os, :getpid, [])
+    Node.disconnect(node)
+    restart(platform, device, port)
+
+    restarted? = fn ->
+      pid = Node.connect(node) == true and :rpc.call(node, :os, :getpid, [])
+      is_list(pid) and pid != old
+    end
+
+    # Up to 30 seconds: a cold start on a busy machine is slow.
+    until(restarted?, 150) || abort("the app didn't restart")
+  end
+
+  defp restart("ios", device, port) do
+    launch = ["simctl", "launch", "--terminate-running-process", simulator(device), @app_id]
+    {_, 0} = System.cmd("xcrun", launch, env: [{"SIMCTL_CHILD_MOB_DIST_PORT", "#{port}"}])
+  end
+
+  defp restart("android", device, port) do
+    {devices, 0} = System.cmd("adb", ["devices"])
+    [serial | _] = Regex.run(~r/^#{device}\S*(?=\tdevice$)/m, devices)
+    MobDev.Discovery.Android.restart_app(serial, @app_id, ".MainActivity", dist_port: port)
+  end
+
+  defp simulator(device) do
     {booted, 0} = System.cmd("xcrun", ["simctl", "list", "devices", "booted"])
     [id | _] = Regex.run(~r/#{device}[0-9A-F-]*(?=\) \(Booted)/i, booted)
+    id
+  end
+
+  # Through the operating system, like a tap in the browser.
+  defp open_link("ios", device, url) do
+    id = simulator(device)
 
     # Answers "Open in Lunchquest?" in advance: nobody is there to tap it.
-    approval = ["com.apple.CoreSimulator.CoreSimulatorBridge-->lunchquest", "com.lunchquest.app"]
+    approval = ["com.apple.CoreSimulator.CoreSimulatorBridge-->lunchquest", @app_id]
     domain = "com.apple.launchservices.schemeapproval"
     System.cmd("xcrun", ["simctl", "spawn", id, "defaults", "write", domain | approval])
     System.cmd("xcrun", ["simctl", "openurl", id, url])
@@ -128,9 +185,10 @@ defmodule E2E do
     System.cmd("adb", target ++ view)
   end
 
-  # Node names spell the id emulator-5554 as emulator_5554
+  # Node names spell the id emulator-5554 as emulator_5554, and have only the start of an iOS id.
   defp node_name(platform, device) do
     device = device |> String.downcase() |> String.replace("-", "_")
+    device = if platform == "ios", do: String.slice(device, 0, 8), else: device
 
     with {:ok, names} <- :erl_epmd.names({127, 0, 0, 1}) do
       Enum.find_value(names, fn {name, _port} ->

@@ -1,0 +1,54 @@
+defmodule Lunchquest.BuildSettingsTest do
+  @moduledoc "Facts spread over the Elixir, iOS, Android and server files that must agree."
+  use ExUnit.Case, async: false
+
+  @app_id "com.lunchquest.app"
+  @manifest File.read!("android/app/src/main/AndroidManifest.xml")
+
+  defp mob_config, do: Config.Reader.read!("mob.exs")
+
+  test "the app id is the same everywhere: in the stores it can never change" do
+    gradle = File.read!("android/app/build.gradle")
+    assert gradle =~ ~s(applicationId "#{@app_id}")
+    assert gradle =~ ~s(namespace = '#{@app_id}')
+    assert @manifest =~ ~s(package="#{@app_id}")
+    assert File.read!("ios/simulator_entitlements.plist") =~ @app_id
+
+    [_, ios] =
+      Regex.run(~r/CFBundleIdentifier<.key>\s*<string>(.*?)</, File.read!("ios/Info.plist"))
+
+    assert ios == @app_id
+  end
+
+  test "the server's sign-in page opens links this app is registered for" do
+    page = File.read!("../../lib/lunchbox_api_web/controllers/sign_in_controller.ex")
+    [_, scheme] = Regex.run(~r{"(\w+)://sign-in#"}, page)
+    assert mob_config()[:mob_dev][:url_schemes] == [scheme]
+    assert @manifest =~ ~s(android:scheme="#{scheme}")
+    # Otherwise Android opens a second copy, which knows nothing of the pending sign-in.
+    assert @manifest =~ ~r/^\s*android:launchMode="singleTask"/m
+  end
+
+  test "the plugins for reminders and for keeping the session are built in" do
+    assert mob_config()[:mob][:plugins] == [:mob_notify, :mob_secure_store]
+    # Android would otherwise copy the encrypted session into cloud backups.
+    assert @manifest =~ ~s(android:allowBackup="false")
+  end
+
+  test "the server is chosen when building: LUNCHBOX_API_URL, or else the local API" do
+    old = System.get_env("LUNCHBOX_API_URL")
+    on_exit(fn -> System.put_env(%{"LUNCHBOX_API_URL" => old}) end)
+    read = fn -> Config.Reader.read!("config/runtime.exs")[:lunchquest][:api_url] end
+
+    System.put_env("LUNCHBOX_API_URL", "https://lunch.example.com")
+    assert read.() == "https://lunch.example.com"
+    System.delete_env("LUNCHBOX_API_URL")
+    assert read.() == nil
+  end
+
+  test "the bundled certificate authorities, which https on Android needs, load" do
+    on_exit(fn -> :public_key.cacerts_clear() end)
+    assert Mob.Certs.load_cacerts!("priv/cacerts.pem") == :ok
+    assert Enum.count_until(:public_key.cacerts_get(), 100) == 100
+  end
+end

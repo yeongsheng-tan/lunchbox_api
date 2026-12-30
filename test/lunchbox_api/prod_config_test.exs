@@ -12,17 +12,41 @@ defmodule LunchboxApi.ProdConfigTest do
   }
 
   setup do
-    old = Map.new(@env, fn {name, _} -> {name, System.get_env(name)} end)
+    old = Map.new(["PUBLIC_HOST" | Map.keys(@env)], &{&1, System.get_env(&1)})
     System.put_env(@env)
+    System.delete_env("PUBLIC_HOST")
     on_exit(fn -> System.put_env(old) end)
 
-    config =
-      Config.Reader.merge(
-        Config.Reader.read!("config/config.exs", env: :prod),
-        Config.Reader.read!("config/runtime.exs", env: :prod)
-      )
+    {:ok, config: read_config()}
+  end
 
-    {:ok, config: config[:lunchbox_api]}
+  defp read_config do
+    Config.Reader.merge(
+      Config.Reader.read!("config/config.exs", env: :prod),
+      Config.Reader.read!("config/runtime.exs", env: :prod)
+    )[:lunchbox_api]
+  end
+
+  test "the server refuses to start without its database name and mail settings" do
+    for name <- Map.keys(@env) -- ["DATABASE_URL"] do
+      System.delete_env(name)
+      assert_raise System.EnvError, ~r/#{name}/, &read_config/0
+      System.put_env(name, @env[name])
+    end
+  end
+
+  test "plain http is redirected, and emailed links are https", %{config: config} do
+    endpoint = config[LunchboxApiWeb.Endpoint]
+    # Gigalixir ends TLS in front of the app and says so in this header.
+    assert endpoint[:force_ssl] == [host: nil, hsts: true, rewrite_on: [:x_forwarded_proto]]
+
+    assert [host: "yellow-grubby-xenopus.gigalixirapp.com"] =
+             Keyword.take(endpoint[:url], [:host])
+
+    assert endpoint[:url][:scheme] == "https" and endpoint[:url][:port] == 443
+
+    System.put_env("PUBLIC_HOST", "lunch.example.com")
+    assert read_config()[LunchboxApiWeb.Endpoint][:url][:host] == "lunch.example.com"
   end
 
   test "the database certificate is checked against Gigalixir's CA", %{config: config} do

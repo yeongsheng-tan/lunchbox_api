@@ -29,6 +29,11 @@ defmodule LunchboxApiWeb.AccountControllerTest do
     text
   end
 
+  defp age(schema, seconds) do
+    then = NaiveDateTime.add(NaiveDateTime.utc_now(:second), -seconds, :second)
+    Repo.update_all(schema, set: [inserted_at: then])
+  end
+
   # The code in the next email sent to `address`.
   defp mailed_code(address) do
     [code] = Regex.run(~r/^[A-Z2-7]{4}-[A-Z2-7]{4}$/m, mail_text(address))
@@ -148,18 +153,59 @@ defmodule LunchboxApiWeb.AccountControllerTest do
     assert [%{email: "bob@example.com"}] = Repo.all(LoginCode)
   end
 
-  test "a code still works after 4 minutes" do
+  test "a code lives as long as its email says" do
+    phone = verifier()
+    request_code("ann@example.com", phone)
+    text = mail_text("ann@example.com")
+    [code] = Regex.run(~r/^[A-Z2-7]{4}-[A-Z2-7]{4}$/m, text)
+    [_, minutes] = Regex.run(~r/for (\d+) minutes/, text)
+    assert minutes == "5"
+
+    age(LoginCode, String.to_integer(minutes) * 60 + 1)
+    assert sign_in(code, phone).status == 422
+    age(LoginCode, String.to_integer(minutes) * 60 - 30)
+    assert sign_in(code, phone).status == 201
+  end
+
+  test "a session lasts 60 days, and signing in again clears out the expired ones" do
+    user = user_fixture()
+    {:ok, token} = Accounts.create_token(user)
+    age(UserToken, 60 * 86_400 - 30)
+    assert foods(token).status == 200
+    age(UserToken, 60 * 86_400 + 1)
+    assert foods(token).status == 401
+
+    {:ok, _new} = Accounts.create_token(user)
+    assert Repo.aggregate(UserToken, :count) == 1
+  end
+
+  test "of two requests with the same code, only the one that claims it signs in" do
     phone = verifier()
     request_code("ann@example.com", phone)
     code = mailed_code("ann@example.com")
-    recent = NaiveDateTime.add(NaiveDateTime.utc_now(:second), -4, :minute)
-    Repo.update_all(LoginCode, set: [inserted_at: recent])
-    assert sign_in(code, phone).status == 201
+
+    # The other request deletes the code right after this one has checked it.
+    :telemetry.attach(
+      "claim",
+      [:lunchbox_api, :repo, :query],
+      fn _, _, %{query: query}, _ ->
+        if query =~ ~s(UPDATE "login_codes"), do: Repo.delete_all(LoginCode)
+      end,
+      nil
+    )
+
+    on_exit(fn -> :telemetry.detach("claim") end)
+    assert sign_in(code, phone).status == 422
+    assert Repo.all(User) == []
   end
 
   test "refuses bad emails, bad challenges and malformed sign-ins" do
     assert json_response(request_code("nope", verifier()), 422)["errors"]["email"]
     assert json_response(request_code(%{"a" => 1}, verifier()), 422)["errors"]["email"]
+    too_long = String.duplicate("a", 160) <> "@example.com"
+
+    assert json_response(request_code(too_long, verifier()), 422)["errors"]["email"] ==
+             ["should be at most 160 byte(s)"]
 
     for bad <- ["short", nil, %{"a" => 1}] do
       login = %{email: "ann@example.com", challenge: bad}

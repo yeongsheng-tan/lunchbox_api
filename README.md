@@ -82,18 +82,23 @@
   >   * ~~Login using `BASIC_AUTH_USERNAME` and `BASIC_AUTH_PASSWORD` used to start phoenix server.~~
   >   * ~~Use [Insomnia](https://insomnia.rest/) to test above `GET` query supplying `BASIC_AUTH` details as above.~~
 
-  * Visit [`http://localhost:4000`](http://localhost:4000) from your browser. Route for root of web app is connected to same api `GET` route of `/api/v1/foods` and you should thus see response of JSON payload as (given above `POST` succeeded):
-  ```
-  {
-    "data": [
-        {
-          "id": 430696076795871233,
-          "name": "coffee",
-          "status": "roasted"
-        }
-    ]
-  }
-  ```
+  * [`http://localhost:4000`](http://localhost:4000) shows a welcome page. Which endpoints exist, and which need a token, is in [`api_contract_test.exs`](test/lunchbox_api_web/api_contract_test.exs).
+
+  > **⚠️ Deprecated, kept for history.** The home page no longer shows foods.
+  >
+  >   * Visit [`http://localhost:4000`](http://localhost:4000) from your browser. Route for root of web app is connected to same api `GET` route of `/api/v1/foods` and you should thus see response of JSON payload as (given above `POST` succeeded):
+  >   ```
+  >   {
+  >     "data": [
+  >         {
+  >           "id": 430696076795871233,
+  >           "name": "coffee",
+  >           "status": "roasted"
+  >         }
+  >     ]
+  >   }
+  >   ```
+
 ---  
 ##### Setup and configure Gigalixir account-app and deploy elixir releases OTP release to Gigalixir and run lunchbox_api against PostgreSQL.
   * Generate prod OTP release for release into Gigalixir (**N/B: currently gigalixir only has PostgreSQL; However, the code will work as-is**)

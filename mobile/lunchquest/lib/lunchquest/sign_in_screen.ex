@@ -15,7 +15,7 @@ defmodule Lunchquest.SignInScreen do
   def mount(params, _session, socket) do
     {:ok,
      assign(socket,
-       pending: Session.pending(),
+       pending: sent(Session.pending()),
        email: "",
        code: "",
        busy: false,
@@ -23,6 +23,11 @@ defmodule Lunchquest.SignInScreen do
        notice: params[:notice]
      )}
   end
+
+  # Only claim "We emailed you" once the server accepted the request. It never tells whether
+  # the mail went out: that would show who has an account.
+  defp sent(%{"sent" => true} = pending), do: pending
+  defp sent(_), do: nil
 
   @impl true
   def handle_info({:change, field, text}, socket) when field in [:email, :code],
@@ -39,7 +44,7 @@ defmodule Lunchquest.SignInScreen do
 
   def handle_info({event, :go}, %{assigns: %{code: code}} = socket)
       when event in [:tap, :submit],
-      do: {:noreply, sign_in(socket, String.trim(code))}
+      do: {:noreply, sign_in(socket, socket.assigns.pending, String.trim(code))}
 
   def handle_info({:tap, :resend}, %{assigns: %{pending: %{"email" => email}}} = socket),
     do: {:noreply, request_code(socket, email)}
@@ -70,7 +75,7 @@ defmodule Lunchquest.SignInScreen do
         )
 
       pending ->
-        socket |> assign(pending: pending, code: code) |> sign_in(code)
+        sign_in(socket, pending, code)
     end
   end
 
@@ -101,9 +106,9 @@ defmodule Lunchquest.SignInScreen do
     end
   end
 
-  defp sign_in(socket, ""), do: assign(socket, error: "Enter the code from the email.")
+  defp sign_in(socket, _pending, ""), do: assign(socket, error: "Enter the code from the email.")
 
-  defp sign_in(%{assigns: %{pending: %{"verifier" => verifier}}} = socket, code),
+  defp sign_in(socket, %{"verifier" => verifier}, code),
     do: run(socket, :sign_in, fn -> api().sign_in(code, verifier) end)
 
   defp run(socket, name, fun),
@@ -113,8 +118,12 @@ defmodule Lunchquest.SignInScreen do
   def handle_async(name, result, socket),
     do: {:noreply, socket |> assign(busy: false) |> finish(name, result)}
 
-  defp finish(socket, {:request_code, pending}, {:ok, :ok}),
-    do: assign(socket, pending: pending, code: "")
+  defp finish(socket, {:request_code, pending}, {:ok, :ok}) do
+    pending = Map.put(pending, "sent", true)
+    # If this fails, only a reopened app is affected: it asks for the email again.
+    Session.put_pending(pending)
+    assign(socket, pending: pending, code: "")
+  end
 
   defp finish(socket, :sign_in, {:ok, {:ok, session}}) do
     case Session.put(session) do

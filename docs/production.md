@@ -15,6 +15,8 @@ Never put passwords, SMTP keys, codes or tokens in this repo, a chat or your she
 | Variable | Value |
 |---|---|
 | `DATABASE_URL` | Set by Gigalixir. Must not contain `?ssl=...`, which overrides the checks in section 2 |
+| `SECRET_KEY_BASE` | Long random secret (`mix phx.gen.secret`). Changing it only breaks codes that were just emailed, not sessions |
+| `PORT` | The port to listen on. Default: 4000 |
 | `DATABASE_SSL_HOST` | The database's `*.db.gigalixir.net` name (section 2) |
 | `SMTP_HOST` | `smtp-relay.brevo.com` |
 | `SMTP_USERNAME` | Brevo's SMTP login, `...@smtp-brevo.com` |
@@ -22,7 +24,7 @@ Never put passwords, SMTP keys, codes or tokens in this repo, a chat or your she
 | `MAIL_FROM` | A sender verified in Brevo |
 | `PUBLIC_HOST` | Optional. The host emailed sign-in links point to. Default: `yellow-grubby-xenopus.gigalixirapp.com` |
 
-All but `DATABASE_URL` and `PUBLIC_HOST` are required by `config/runtime.exs`: without them the app refuses to start. `config:set` restarts the app unless you add `--no-restart`. Values can't be read back.
+Without `DATABASE_SSL_HOST`, the `SMTP_*` settings and `MAIL_FROM`, the app refuses to start. `config:set` restarts the app unless you add `--no-restart`. Values can't be read back.
 
 ## 2. Postgres certificate and TLS
 
@@ -186,7 +188,7 @@ gigalixir logs -t -n 200 | grep -E 'code failed|Mail limit'
 
 ### First run, 2026-12-29
 
-Before passwords were removed. The passwordless version has not been run in production yet.
+Before passwords were removed.
 
 | Step | Result |
 |---|---|
@@ -199,4 +201,8 @@ Before passwords were removed. The passwordless version has not been run in prod
 | Reset | 201 with a token |
 | App on the iOS simulator against production | Connects, a wrong login is refused, foods can be added |
 
-Not tested: the Android app against production, physical phones, App Store or Play Store builds.
+### Passwordless release, 2026-12-30
+
+From the app on the iOS simulator: the email arrives, its link is unchanged and its code signs in. Foods can be added, eaten and removed, the app stays signed in after a restart, and signing out everywhere makes production refuse the old token.
+
+Not tested: tapping the emailed link, the Android app against production, physical phones, App Store or Play Store builds.

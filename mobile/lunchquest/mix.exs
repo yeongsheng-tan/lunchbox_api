@@ -9,6 +9,10 @@ defmodule Lunchquest.MixProject do
       start_permanent: false,
       deps: deps(),
       aliases: aliases(),
+      test_ignore_filters: [&String.starts_with?(&1, "test/support/")],
+      # Only run while starting up on a device. e2e/account_flow.exs covers them, except that
+      # https works on Android, which needs a build for production.
+      test_coverage: [summary: [threshold: 95], ignore_modules: [Lunchquest.App, :lunchquest]],
       erlc_paths: ["src"],
       erlc_options: [:debug_info]
     ]

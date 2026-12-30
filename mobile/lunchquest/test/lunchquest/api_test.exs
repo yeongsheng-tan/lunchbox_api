@@ -49,11 +49,6 @@ defmodule Lunchquest.ApiTest do
     assert rest =~ ~s("status":"packed")
   end
 
-  test "delete returns :ok on 204" do
-    serve("HTTP/1.1 204 No Content\r\nconnection: close\r\n\r\n")
-    assert Api.delete_food(3) == :ok
-  end
-
   test "server errors and unreachable servers become messages" do
     serve(json(401, "{}"))
     assert {:error, :unauthorized} = Api.list_foods()
@@ -83,10 +78,69 @@ defmodule Lunchquest.ApiTest do
     assert {:error, "Email must be an email address."} = Api.request_code("x", "y")
   end
 
-  test "signs out everywhere" do
-    serve("HTTP/1.1 204 No Content\r\nconnection: close\r\n\r\n")
-    assert Api.sign_out_everywhere() == :ok
-    assert_receive {:request, "DELETE /api/v1/sessions " <> _}
+  test "each action calls its own endpoint" do
+    for {action, request} <- [
+          {&Api.sign_out/0, "DELETE /api/v1/session "},
+          {&Api.sign_out_everywhere/0, "DELETE /api/v1/sessions "},
+          {&Api.delete_account/0, "DELETE /api/v1/users/me "},
+          {fn -> Api.delete_food(3) end, "DELETE /api/v1/foods/3 "}
+        ] do
+      serve("HTTP/1.1 204 No Content\r\nconnection: close\r\n\r\n")
+      assert action.() == :ok
+      assert_receive {:request, raw}
+      assert String.starts_with?(raw, request)
+    end
+
+    serve(json(200, ~s({"data":{"id":3,"name":"Apple","status":"eaten"}})))
+    assert {:ok, %{"status" => "eaten"}} = Api.set_status(3, "eaten")
+    assert_receive {:request, "PUT /api/v1/foods/3 " <> rest}
+    assert rest =~ ~s({"food":{"status":"eaten"}})
+  end
+
+  test "every other answer becomes a message the user can act on" do
+    for {status, body, message} <- [
+          {404, "{}", "That food was already removed."},
+          {429, "{}", "Too many attempts. Try again in 5 minutes."},
+          {500, "{}", "The lunchbox server answered 500."},
+          {302, "", "The lunchbox server answered 302."},
+          {422, "oops", "The lunchbox server didn't accept that."},
+          {200, "<html>", "The lunchbox server sent something unexpected."}
+        ] do
+      serve(json(status, body))
+      assert Api.list_foods() == {:error, message}
+    end
+  end
+
+  test "signed out, no token is sent" do
+    :ok = Session.delete()
+    serve(json(200, ~s({"data":[]})))
+    assert Api.list_foods() == {:ok, []}
+    assert_receive {:request, raw}
+    refute raw =~ "authorization"
+  end
+
+  test "without a configured server, each platform calls the development machine" do
+    # Tracing shows which address the app calls; whether anything answers there doesn't matter.
+    Application.delete_env(:lunchquest, :api_url)
+
+    for {platform, url} <- [
+          ios: ~c"http://127.0.0.1:4000/api/v1/foods",
+          android: ~c"http://10.0.2.2:4000/api/v1/foods"
+        ] do
+      Lunchquest.FakeNative.install(platform)
+      assert called_url() == url
+    end
+  end
+
+  defp called_url do
+    {:ok, _} = Application.ensure_all_started(:inets)
+    task = Task.async(fn -> receive(do: (:go -> Api.list_foods())) end)
+    :erlang.trace(task.pid, true, [:call])
+    :erlang.trace_pattern({:httpc, :request, 4}, true, [])
+    send(task.pid, :go)
+    assert_receive {:trace, _, :call, {:httpc, :request, [:get, {url, _headers}, _, _]}}
+    Task.shutdown(task, :brutal_kill)
+    url
   end
 
   test "secrets never go over plain http, except to a local dev server" do

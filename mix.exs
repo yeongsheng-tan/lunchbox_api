@@ -13,6 +13,7 @@ defmodule LunchboxApi.MixProject do
       # Not measurable or not app code: macros that only run while compiling, generated
       # Inspect implementations, and the test helpers themselves.
       test_coverage: [
+        summary: [threshold: 95],
         ignore_modules: [LunchboxApiWeb, ~r/^Inspect\./, ~r/(Conn|Data|Channel)Case$/]
       ],
       compilers: [:leex, :yecc] ++ Mix.compilers(),

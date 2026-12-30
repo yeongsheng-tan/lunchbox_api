@@ -16,7 +16,8 @@ defmodule Lunchquest.Session do
   @doc """
   The sign-in waiting for its emailed code, `%{"email" => _, "verifier" => _}`, or nil.
 
-  Stored because the phone may close the app while its user is reading the email.
+  Stored because the phone may close the app while its user is reading the email. Has
+  `"sent" => true` once the server accepted the request.
   """
   def pending, do: read(@pending)
 

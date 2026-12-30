@@ -5,7 +5,7 @@ LunchboxAPI is a Phoenix-based REST API application for managing food items. It'
 
 ## Key Technologies
 - **Framework**: Phoenix 1.8 (Elixir web framework)
-- **Language**: Elixir 1.18.4
+- **Language**: Elixir 1.20.5
 - **Database**: PostgreSQL (dev/test), CockroachDB (production)
 - **ORM**: Ecto with SQL adapter
 - **Authentication**: Passwordless: emailed link or code, then per-user bearer tokens (dev dashboard and mailbox: HTTP Basic Auth)
@@ -49,6 +49,7 @@ end
 ```
 
 ## API Endpoints
+The tested, complete list: `test/lunchbox_api_web/api_contract_test.exs`. `docs/testing.md` says which test answers which question; prefer adding a test over adding docs.
 
 ### Authentication
 No passwords. The app makes a random `verifier`, keeps it, and sends only its SHA-256 (PKCE's S256: unpadded URL-safe Base64) as `challenge`.

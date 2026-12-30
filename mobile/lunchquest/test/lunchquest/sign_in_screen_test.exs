@@ -7,7 +7,14 @@ defmodule Lunchquest.SignInScreenTest do
   # Like the server, it only accepts a code together with the secret of the latest request.
   defmodule FakeApi do
     def request_code("busy@example.com", _verifier), do: {:error, "Too many attempts."}
-    def request_code(_email, verifier), do: Application.put_env(:lunchquest, :verifier, verifier)
+
+    def request_code(_email, verifier) do
+      if Application.get_env(:lunchquest, :refuse),
+        do: {:error, "Too many attempts."},
+        else: Application.put_env(:lunchquest, :verifier, verifier)
+    end
+
+    def sign_in("CRASH", _verifier), do: exit(:crash)
 
     def sign_in("ABCD-2345", verifier) do
       if verifier == Application.get_env(:lunchquest, :verifier),
@@ -27,7 +34,7 @@ defmodule Lunchquest.SignInScreenTest do
 
     on_exit(fn ->
       File.rm_rf!(dir)
-      for key <- [:api, :verifier], do: Application.delete_env(:lunchquest, key)
+      for key <- [:api, :verifier, :refuse], do: Application.delete_env(:lunchquest, key)
     end)
   end
 
@@ -114,9 +121,54 @@ defmodule Lunchquest.SignInScreenTest do
     assert view |> render_info(@link) |> render_async() |> navigated_to() == HomeScreen
   end
 
-  test "a phone that can't store secrets says so instead of continuing" do
-    Application.put_env(:mob_secure_store, :dir, "/dev/null/nope")
+  test "a reopened app doesn't claim an email that was refused, but its link would still work" do
+    SignInScreen |> mount_screen() |> ask("busy@example.com")
+    view = mount_screen(SignInScreen)
+    refute text(view) =~ "emailed"
+    assert find(view, :text_field, id: "email")
+
+    Application.put_env(:lunchquest, :verifier, Session.pending()["verifier"])
+    assert view |> render_info(@link) |> render_async() |> navigated_to() == HomeScreen
+  end
+
+  test "a useless link doesn't claim an email that was refused either" do
+    SignInScreen |> mount_screen() |> ask("busy@example.com")
+    view = SignInScreen |> mount_screen() |> render_info(@link) |> render_async()
+    assert text(view) =~ "Code is wrong"
+    refute text(view) =~ "emailed"
+    assert find(view, :text_field, id: "email")
+  end
+
+  test "a refused second email doesn't hide the first one from a reopened app" do
     view = SignInScreen |> mount_screen() |> ask()
+    Application.put_env(:lunchquest, :refuse, true)
+    view = view |> render_info({:tap, :resend}) |> render_async()
+    assert text(view) =~ "Too many attempts."
+    assert SignInScreen |> mount_screen() |> text() =~ "emailed a@example.com"
+  end
+
+  test "a phone that can't store secrets says so instead of continuing" do
+    view = SignInScreen |> mount_screen() |> ask()
+    Application.put_env(:mob_secure_store, :dir, "/dev/null/nope")
+    assert SignInScreen |> mount_screen() |> ask() |> text() =~ "couldn't store"
+
+    view = enter_code(view, "ABCD-2345")
     assert text(view) =~ "couldn't store"
+    assert navigated_to(view) == nil
+  end
+
+  @tag :capture_log
+  test "taps and links during a request are ignored, a crashed one is reported" do
+    view = SignInScreen |> mount_screen() |> render_info({:change, :email, "a@example.com"})
+    view = render_info(view, {:tap, :go})
+    waiting = assigns(view)
+    assert waiting.busy
+
+    for message <- [{:tap, :go}, {:tap, :start_over}, @link, :unknown],
+        do: assert(view |> render_info(message) |> assigns() == waiting)
+
+    view = view |> render_async() |> enter_code("CRASH")
+    assert text(view) =~ "Something went wrong"
+    refute assigns(view).busy
   end
 end

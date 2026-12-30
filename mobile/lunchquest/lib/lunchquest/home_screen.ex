@@ -213,14 +213,15 @@ defmodule Lunchquest.HomeScreen do
   # At most one reminder is pending, for noon tomorrow: someone who stops opening
   # the app hears from it once, not every day.
   defp schedule_reminder(%{assigns: %{reminder: true}} = socket) do
-    now = NaiveDateTime.from_erl!(:calendar.local_time())
-    noon = now |> NaiveDateTime.to_date() |> Date.add(1) |> NaiveDateTime.new!(~T[12:00:00])
+    tomorrow = today() |> Date.add(1) |> Date.to_erl()
+    # Not "so many seconds from now": the clocks may change before then.
+    [noon | _] = :calendar.local_time_to_universal_time_dst({tomorrow, {12, 0, 0}})
 
     MobNotify.schedule(socket,
       id: @reminder_id,
       title: "Lunch o'clock 🍱",
       body: "What's in the box today? Three new quests are ready.",
-      delay_seconds: NaiveDateTime.diff(noon, now)
+      at: noon |> NaiveDateTime.from_erl!() |> DateTime.from_naive!("Etc/UTC")
     )
   end
 
