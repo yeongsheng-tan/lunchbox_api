@@ -190,6 +190,7 @@ defmodule Lunchquest.SignInScreen do
         id="code"
         value={@code}
         placeholder="Code, like ABCD-2345"
+        autocapitalize={:none}
         max_length={20}
         on_change={{self(), :code}}
         on_submit={{self(), :go}}

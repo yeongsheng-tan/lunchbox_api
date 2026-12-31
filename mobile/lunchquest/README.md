@@ -47,7 +47,7 @@ export PATH=/usr/bin:$PATH
 3. Build and start the app, in `mobile/lunchquest`:
    ```bash
    mix deps.get && mix mob.install && mix mob.doctor   # first time
-   mix mob.deploy --native --all-devices               # first time, and after changing plugins or native code
+   mix mob.deploy --native --all-devices               # first time, and after changing plugins, native code or the Mob version
    mix mob.deploy --all-devices                        # after Elixir changes
    ```
 4. Enter any email in the app. No mail is sent in dev: type the code from <http://localhost:4000/dev/mailbox> (`BASIC_AUTH_USERNAME` / `BASIC_AUTH_PASSWORD`).

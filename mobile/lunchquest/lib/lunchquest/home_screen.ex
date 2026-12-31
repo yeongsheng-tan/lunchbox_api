@@ -266,6 +266,7 @@ defmodule Lunchquest.HomeScreen do
           id="draft"
           value={@draft}
           placeholder="What's for lunch?"
+          autocapitalize={:none}
           max_length={60}
           on_change={{self(), :draft}}
           on_submit={{self(), :add}}

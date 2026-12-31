@@ -79,6 +79,14 @@ cd mobile/lunchquest/android
 ./gradlew connectedDebugAndroidTest    # on a running emulator. Best with the Android version of `targetSdk`
 ```
 
+### After updating Mob
+
+Host tests don't run Mob's native code. After a new `mob` or `mob_dev`:
+
+1. Read what changed in `deps/mob/CHANGELOG.md` and `deps/mob_dev/CHANGELOG.md`. Changes to the Android template don't reach this app by themselves.
+2. Build with `--native` and run the [end-to-end test](#7-mobile-end-to-end-test) on both platforms, and the Kotlin tests above.
+3. Commit the files the build regenerates in `android/app/src/main/java/io/mob/`. Not `android/build/reports/`.
+
 ## 4. Lint, format and audit
 
 | Check | Web API (repo root) | Mobile app (`mobile/lunchquest`) |

@@ -105,6 +105,15 @@ defmodule Lunchquest.SignInScreenTest do
     assert view |> render_info(@link) |> render_async() |> navigated_to() == HomeScreen
   end
 
+  test "the keyboard doesn't start emails and codes with a capital" do
+    view = mount_screen(SignInScreen)
+    # Mob turns capitals off for this keyboard.
+    assert find(view, :text_field, id: "email").props.keyboard == :email
+
+    assert view |> ask() |> find(:text_field, id: "code") |> then(& &1.props.autocapitalize) ==
+             :none
+  end
+
   test "a different email gets a secret of its own" do
     view = SignInScreen |> mount_screen() |> ask() |> render_info({:tap, :start_over})
     assert find(view, :text_field, id: "email")

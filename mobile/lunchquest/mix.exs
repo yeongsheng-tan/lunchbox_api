@@ -24,8 +24,8 @@ defmodule Lunchquest.MixProject do
 
   defp deps do
     [
-      {:mob, "~> 0.9.48"},
-      {:mob_dev, "~> 0.7.44", only: :dev, runtime: false},
+      {:mob, "~> 0.10.0"},
+      {:mob_dev, "~> 0.8.0", only: :dev, runtime: false},
       {:mob_notify, "~> 0.3"},
       {:mob_secure_store, "~> 0.1"},
       {:ecto_sqlite3, "~> 0.18"},

@@ -2,7 +2,7 @@
 
 How the system is built. **Why** it is built this way is in the [decision records](docs/adr/README.md). Exact rules and numbers are in the tests: [which test answers what](docs/testing.md#where-to-look-things-up).
 
-`mix test` compares this document with the code: database columns, processes, module names, endpoints and links. The arrows and the text are only as good as their last review, on 2026-12-30.
+`mix test` compares this document with the code: database columns, processes, module names, endpoints and links. The arrows and the text are only as good as their last review, on 2026-12-31.
 
 ## 1. Introduction and Goals
 
@@ -393,7 +393,7 @@ Checked with every test run: the rules behind [Security](docs/adr/0006-passwordl
 | The host stops offering post-quantum key exchange | The app can't connect | Test after changes at Gigalixir. [ADR 7](docs/adr/0007-quantum-safe-authentication.md) |
 | Gigalixir changes its database authority | The server can't reach its database | [Runbook](docs/production.md#2-postgres-certificate-and-tls) |
 | Somebody keeps requesting codes for an address | Its owner can't sign in, for up to a day: 10 mails a day per address. Sessions they have go on | Open. The limit protects everyone else: [ADR 9](docs/adr/0009-mail-limits-in-memory.md) |
-| Mob is young | Updates may break the app | Versions are fixed in `mix.lock`, end-to-end test on both platforms |
+| Mob is young | Updates may break the app | Versions are fixed in `mix.lock`. [After an update](docs/testing.md#after-updating-mob): native build and end-to-end test on both platforms |
 | Google Play raises its minimum every year | From 2027-08-31 it refuses updates below `targetSdk` 37; the app has 36 | `mix mob.doctor` warns. On 37, reaching a local API needs the `ACCESS_LOCAL_NETWORK` permission |
 
 **Debt**

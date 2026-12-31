@@ -56,6 +56,10 @@ defmodule Lunchquest.HomeScreenTest do
     assert_renderable(view)
   end
 
+  test "the keyboard doesn't start food names with a capital" do
+    assert find(open(), :text_field, id: "draft").props.autocapitalize == :none
+  end
+
   test "load failure offers a retry that works" do
     Application.put_env(:lunchquest, :fake_foods, {:error, "Can't reach the lunchbox server."})
     view = open()
