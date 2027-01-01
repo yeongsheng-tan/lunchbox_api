@@ -73,6 +73,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size as ComposeSize
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -148,6 +149,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
@@ -203,6 +205,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.SheetValue
@@ -253,6 +256,7 @@ import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
+import android.hardware.usb.UsbRequest
 import android.os.Build
 import android.view.HapticFeedbackConstants
 import java.util.concurrent.ConcurrentHashMap
@@ -1591,17 +1595,34 @@ object MobBridge {
 
     private var activityRef: WeakReference<Activity>? = null
 
-    /** Called from mob_nif.c via JNI — initialise anything activity-scoped. */
+    // The application context, from initContext: there is one before any
+    // activity, and in a process that never gets one (MOB-638).
+    @Volatile private var appContext: Context? = null
+
+    // For calls that need a Context, not a window (storage paths, sensors,
+    // the torch, audio routing, USB): they work in a process with no activity.
+    private fun anyContext(): Context? = activityRef?.get() ?: appContext
+
+    /**
+     * Called from mob_nif.zig via JNI, once per process before the BEAM starts,
+     * with the application context — possibly with no activity at all (a
+     * background entry point started the process, MOB-638). The OTP runtime
+     * is extracted before this by io.mob.plugin.MobRuntime.
+     */
     @JvmStatic
-    fun init(activity: Activity) {
-        activityRef = WeakReference(activity)
-        ttsAppContext = activity.applicationContext
+    fun initContext(context: Context) {
+        appContext = context
+        ttsAppContext = context
         // Thread-local and throws off a Looper thread, so it has to be taken
         // here rather than lazily from whichever thread samples first.
         mainHandler.post { mainChoreographer = android.view.Choreographer.getInstance() }
-        extractOtpIfNeeded(activity)
-        copyMobLogos(activity)
-        ensureUsbReceiver(activity.applicationContext)
+        ensureUsbReceiver(context)
+    }
+
+    /** Called from mob_nif.zig via JNI on every activity create — activity-scoped setup. */
+    @JvmStatic
+    fun init(activity: Activity) {
+        activityRef = WeakReference(activity)
     }
 
     /**
@@ -1640,81 +1661,15 @@ object MobBridge {
     }
 
     /**
-     * Extracts the bundled OTP runtime from `assets/otp.zip` into `<filesDir>/otp/`.
-     *
-     * Release builds (assembleRelease / bundleRelease) ship the OTP tree as an
-     * asset zip because Play Store installs can't `adb push` it. The extractor
-     * runs once on first launch (and again after each app update, keyed by
-     * PackageInfo.lastUpdateTime).
-     *
-     * Debug builds skip extraction — `mix mob.deploy --native --android` pushes
-     * the OTP tree directly to `<filesDir>/otp/` via adb, so no asset zip exists
-     * and this method becomes a no-op.
-     *
-     * Pattern mirrors elixir-desktop's `Bridge.kt:unpackZip()`.
-     */
-    private fun extractOtpIfNeeded(activity: Activity) {
-        val assetList = try { activity.assets.list("") ?: emptyArray() } catch (_: Exception) { return }
-        if ("otp.zip" !in assetList) return
-
-        val otpDir = java.io.File(activity.filesDir, "otp")
-        val marker = java.io.File(otpDir, ".installed_version")
-        val expectedVersion = activity.packageManager
-            .getPackageInfo(activity.packageName, 0).lastUpdateTime.toString()
-
-        if (marker.exists() && marker.readText() == expectedVersion) return
-
-        if (otpDir.exists()) otpDir.deleteRecursively()
-        otpDir.mkdirs()
-
-        activity.assets.open("otp.zip").use { input ->
-            java.util.zip.ZipInputStream(java.io.BufferedInputStream(input)).use { zis ->
-                val buffer = ByteArray(8192)
-                while (true) {
-                    val entry = zis.nextEntry ?: break
-                    val out = java.io.File(otpDir, entry.name)
-                    if (entry.isDirectory) {
-                        out.mkdirs()
-                    } else {
-                        out.parentFile?.mkdirs()
-                        java.io.FileOutputStream(out).use { fos ->
-                            var n = zis.read(buffer)
-                            while (n != -1) { fos.write(buffer, 0, n); n = zis.read(buffer) }
-                        }
-                    }
-                    zis.closeEntry()
-                }
-            }
-        }
-
-        marker.writeText(expectedVersion)
-        android.util.Log.i("MobBridge", "extracted OTP runtime, version=$expectedVersion")
-    }
-
-    /** Extracts Mob logo PNGs from APK assets to the OTP root so Elixir can reference them. */
-    private fun copyMobLogos(activity: Activity) {
-        val otpDir = java.io.File(activity.filesDir, "otp").also { it.mkdirs() }
-        listOf("mob_logo_dark.png", "mob_logo_light.png").forEach { name ->
-            try {
-                activity.assets.open(name).use { input ->
-                    java.io.File(otpDir, name).outputStream().use { output -> input.copyTo(output) }
-                }
-            } catch (e: Exception) {
-                android.util.Log.w("MobBridge", "Could not copy logo asset $name: $e")
-            }
-        }
-    }
-
-    /**
      * Called from nif_color_scheme via JNI. Returns "light" or "dark" based on
-     * the current night-mode UI configuration. Falls back to "light" if the
-     * activity is gone (shouldn't happen in practice).
+     * the current night-mode UI configuration: the activity's, else the
+     * application's (no activity yet, MOB-638).
      */
     @JvmStatic
     fun getColorScheme(): String {
-        val activity = activityRef?.get() ?: return "light"
+        val context: Context = activityRef?.get() ?: appContext ?: return "light"
         val nightMode =
-            activity.resources.configuration.uiMode and
+            context.resources.configuration.uiMode and
                 android.content.res.Configuration.UI_MODE_NIGHT_MASK
         return if (nightMode == android.content.res.Configuration.UI_MODE_NIGHT_YES) "dark"
         else "light"
@@ -2516,7 +2471,7 @@ object MobBridge {
             warm.write(silence, 0, silence.size)
             warm.setVolume(0f)
             warm.play()
-            android.os.Handler(activityRef?.get()?.mainLooper ?: return).postDelayed({
+            android.os.Handler(anyContext()?.mainLooper ?: return).postDelayed({
                 try { warm.stop(); warm.release() } catch (_: Exception) {}
             }, 200)
         } catch (_: Exception) {}
@@ -2524,7 +2479,7 @@ object MobBridge {
 
     private fun outputLatencyMs(): Long {
         if (cachedOutputLatencyMs >= 0) return cachedOutputLatencyMs
-        val activity = activityRef?.get() ?: return 0L
+        val activity: Context = anyContext() ?: return 0L
         val am = activity.getSystemService(Activity.AUDIO_SERVICE) as? AudioManager
         val frames = am?.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)?.toIntOrNull() ?: 1024
         val rate = am?.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull() ?: 44100
@@ -2747,7 +2702,7 @@ object MobBridge {
     // ── Storage ───────────────────────────────────────────────────────────
     @JvmStatic
     fun storage_dir(type: String): String? {
-        val ctx = activityRef?.get() ?: return null
+        val ctx = anyContext() ?: return null
         return when (type) {
             "temp"        -> ctx.cacheDir.absolutePath + "/mob_temp"
             "documents"   -> ctx.filesDir.absolutePath + "/documents"
@@ -2760,7 +2715,7 @@ object MobBridge {
 
     @JvmStatic
     fun storage_external_files_dir(type: String): String? {
-        val ctx = activityRef?.get() ?: return null
+        val ctx = anyContext() ?: return null
         val envType = when (type) {
             "documents"  -> android.os.Environment.DIRECTORY_DOCUMENTS
             "pictures"   -> android.os.Environment.DIRECTORY_PICTURES
@@ -2775,7 +2730,7 @@ object MobBridge {
 
     @JvmStatic
     fun storage_save_to_media_store(pid: Long, path: String, type: String) {
-        val ctx = activityRef?.get() ?: run {
+        val ctx = anyContext() ?: run {
             nativeDeliverAtom3(pid, "storage", "error", "no_context")
             return
         }
@@ -3075,7 +3030,7 @@ object MobBridge {
         val parts = spec.split(",")
         val intervalMs = parts.getOrNull(0)?.toLongOrNull() ?: 100L
         val wantMag = parts.contains("magnetometer")
-        val activity = activityRef?.get() ?: return
+        val activity: Context = anyContext() ?: return
         val sm = activity.getSystemService(android.content.Context.SENSOR_SERVICE) as SensorManager
         sensorManager = sm
         // hasMag drives the map shape only when the caller wanted the compass:
@@ -3358,7 +3313,7 @@ object MobBridge {
      */
     @JvmStatic
     fun torch(state: String) {
-        val activity = activityRef?.get() ?: return
+        val activity: Context = anyContext() ?: return
         val cm = activity.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return
         try {
             val camId = cm.cameraIdList.firstOrNull { id ->
@@ -3765,7 +3720,7 @@ object MobBridge {
      *  routeCode: 1=speaker 2=headphones 3=bluetooth 4=receiver 0=none. */
     @JvmStatic
     fun audioOutputStatus(): FloatArray {
-        val activity = activityRef?.get() ?: return FloatArray(4)
+        val activity: Context = anyContext() ?: return FloatArray(4)
         val am = activity.getSystemService(Activity.AUDIO_SERVICE) as? AudioManager
             ?: return FloatArray(4)
         val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).toFloat()
@@ -3848,8 +3803,8 @@ object MobBridge {
     }
     // ── Mob.Peripheral.VendorUsb ─────────────────────────────────────────────
     //
-    // Android USB host. Talks to USB devices over bulk endpoints — surfaced to
-    // Elixir via Mob.Peripheral.VendorUsb. iOS NIF returns :unsupported (iOS has
+    // Android USB host. Talks to USB devices over bulk endpoints and control
+    // transfers, surfaced to Elixir via Mob.VendorUsb. iOS NIF returns :unsupported (iOS has
     // no public USB-host API).
     //
     // State lives in this object (singleton). Sessions are integer handles
@@ -3857,17 +3812,90 @@ object MobBridge {
 
     private const val ACTION_USB_PERMISSION = "com.lunchquest.app.USB_PERMISSION"
 
-    private data class UsbSession(
-        val pid: Long,
+    // Queueing, ordering and teardown live in MobUsbSession, which the JVM
+    // unit tests cover; this is the Android side of it.
+    private class UsbSession(
         val device: UsbDevice,
-        val connection: UsbDeviceConnection,
-        val iface: UsbInterface,
         val epIn: UsbEndpoint?,
         val epOut: UsbEndpoint?,
-        val running: AtomicBoolean = AtomicBoolean(true),
-        @Volatile var readThread: Thread? = null,
-        @Volatile var readChunkBytes: Int = 4096
+        val session: MobUsbSession
     )
+
+    private class UsbPort(
+        private val connection: UsbDeviceConnection,
+        private val iface: UsbInterface,
+        private val epIn: UsbEndpoint?,
+        private val epOut: UsbEndpoint?
+    ) : MobUsbPort {
+        override fun newRead(size: Int): MobUsbRead? {
+            val ep = epIn ?: return null
+            val request = UsbRequest()
+            if (!request.initialize(connection, ep)) {
+                request.close()
+                return null
+            }
+            return UsbRead(request, ByteBuffer.allocateDirect(size))
+        }
+
+        override fun awaitRead(timeoutMs: Long): MobUsbRead? =
+            connection.requestWait(timeoutMs)?.clientData as? MobUsbRead
+
+        override fun bulkOut(bytes: ByteArray, timeoutMs: Int): Int {
+            val ep = epOut ?: return -1
+            return connection.bulkTransfer(ep, bytes, bytes.size, timeoutMs)
+        }
+
+        override fun control(
+            requestType: Int, request: Int, value: Int, index: Int,
+            buffer: ByteArray, length: Int, timeoutMs: Int
+        ): Int = connection.controlTransfer(
+            requestType, request, value, index, buffer, length, timeoutMs)
+
+        override fun close() {
+            try { connection.releaseInterface(iface) } catch (_: Exception) {}
+            connection.close()
+        }
+    }
+
+    private class UsbRead(
+        private val request: UsbRequest,
+        private val buffer: ByteBuffer
+    ) : MobUsbRead {
+        init { request.clientData = this }
+
+        override fun queue(): Boolean {
+            buffer.clear()
+            return request.queue(buffer)
+        }
+
+        override fun cancel() { request.cancel() }
+
+        // A finished read leaves the buffer's position at the bytes received.
+        override fun take(into: ByteArray): Int {
+            val count = buffer.position()
+            if (count > 0) {
+                buffer.rewind()
+                buffer.get(into, 0, count)
+            }
+            return count
+        }
+
+        override fun close() { request.close() }
+    }
+
+    private class UsbEvents(private val sessionId: Int) : MobUsbEvents {
+        override fun data(pid: Long, bytes: ByteArray, count: Int) =
+            nativeDeliverVendorUsbData(pid, sessionId, bytes, count)
+
+        override fun writeComplete(pid: Long, bytes: Int) =
+            nativeDeliverVendorUsbWriteComplete(pid, sessionId, bytes)
+
+        override fun controlComplete(pid: Long, bytes: ByteArray, count: Int) =
+            nativeDeliverVendorUsbControlComplete(pid, sessionId, bytes, count)
+
+        override fun event(pid: Long, tag: String, reason: String) =
+            nativeDeliverVendorUsbEvent(pid, sessionId, tag, reason)
+    }
 
     private val usbSessions = ConcurrentHashMap<Int, UsbSession>()
     private val usbNextSession = AtomicInteger(1)
@@ -3878,7 +3906,7 @@ object MobBridge {
     @JvmStatic
     fun vendor_usb_list_devices(pid: Long, filterJson: String) {
         try {
-            val ctx = activityRef?.get() ?: return
+            val ctx = anyContext() ?: return
             val mgr = ctx.getSystemService(Context.USB_SERVICE) as? UsbManager ?: return
 
             val filter = try { JSONObject(filterJson) } catch (e: Exception) { JSONObject() }
@@ -3905,7 +3933,7 @@ object MobBridge {
     @JvmStatic
     fun vendor_usb_request_permission(pid: Long, ref: String) {
         try {
-            val ctx = activityRef?.get() ?: return
+            val ctx = anyContext() ?: return
             val mgr = ctx.getSystemService(Context.USB_SERVICE) as? UsbManager ?: return
             val dev = mgr.deviceList[ref]
             if (dev == null) {
@@ -3939,7 +3967,7 @@ object MobBridge {
     @JvmStatic
     fun vendor_usb_open(pid: Long, optsJson: String) {
         try {
-            val ctx = activityRef?.get() ?: return
+            val ctx = anyContext() ?: return
             val mgr = ctx.getSystemService(Context.USB_SERVICE) as? UsbManager ?: return
 
             val opts = try { JSONObject(optsJson) } catch (e: Exception) {
@@ -3990,8 +4018,12 @@ object MobBridge {
             }
 
             val sessionId = usbNextSession.getAndIncrement()
-            val session = UsbSession(pid, dev, conn, iface, epIn, epOut)
-            usbSessions[sessionId] = session
+            val session = MobUsbSession(
+                "$sessionId", pid, UsbPort(conn, iface, epIn, epOut), UsbEvents(sessionId),
+                onEnd = { usbSessions.remove(sessionId) },
+                warn = { message, e -> android.util.Log.w("MobBridge", message, e) },
+            )
+            usbSessions[sessionId] = UsbSession(dev, epIn, epOut, session)
             nativeDeliverVendorUsbOpened(pid, sessionId, usbDeviceJson(dev).toString())
         } catch (e: Exception) {
             android.util.Log.w("MobBridge", "vendor_usb_open failed: ${e.message}", e)
@@ -4005,28 +4037,34 @@ object MobBridge {
             val s = usbSessions[sessionId] ?: run {
                 nativeDeliverVendorUsbEvent(pid, sessionId, "error", "no_session"); return
             }
-            val ep = s.epOut ?: run {
+            if (s.epOut == null) {
                 nativeDeliverVendorUsbEvent(pid, sessionId, "error", "no_out_endpoint"); return
             }
-
-            // Run write off the caller thread — bulkTransfer can block for up to
-            // timeoutMs and we don't want to block whatever Kotlin queue the NIF
-            // call landed on. The NIF is already marked DIRTY_JOB_IO_BOUND.
-            Thread {
-                val written = try {
-                    s.connection.bulkTransfer(ep, bytes, bytes.size, timeoutMs)
-                } catch (e: Exception) {
-                    nativeDeliverVendorUsbEvent(pid, sessionId, "error", "write_failed"); return@Thread
-                }
-                if (written < 0) {
-                    nativeDeliverVendorUsbEvent(pid, sessionId, "error", "write_timeout")
-                } else {
-                    nativeDeliverVendorUsbWriteComplete(pid, sessionId, written)
-                }
-            }.apply { name = "MobUsbWrite-$sessionId" }.start()
+            // Closing or ended: as good as gone.
+            if (!s.session.write(pid, bytes, timeoutMs)) {
+                nativeDeliverVendorUsbEvent(pid, sessionId, "error", "no_session")
+            }
         } catch (e: Exception) {
             android.util.Log.w("MobBridge", "vendor_usb_bulk_write failed: ${e.message}", e)
-            nativeDeliverVendorUsbEvent(pid, -1, "error", "exception")
+            nativeDeliverVendorUsbEvent(pid, sessionId, "error", "exception")
+        }
+    }
+
+    @JvmStatic
+    fun vendor_usb_control_transfer(
+        pid: Long, sessionId: Int, requestType: Int, request: Int, value: Int, index: Int,
+        data: ByteArray, length: Int, timeoutMs: Int
+    ) {
+        try {
+            val s = usbSessions[sessionId] ?: run {
+                nativeDeliverVendorUsbEvent(pid, sessionId, "error", "no_session"); return
+            }
+            val queued = s.session.control(
+                pid, requestType, request, value, index, data, length, timeoutMs)
+            if (!queued) nativeDeliverVendorUsbEvent(pid, sessionId, "error", "no_session")
+        } catch (e: Exception) {
+            android.util.Log.w("MobBridge", "vendor_usb_control_transfer failed: ${e.message}", e)
+            nativeDeliverVendorUsbEvent(pid, sessionId, "error", "exception")
         }
     }
 
@@ -4039,59 +4077,33 @@ object MobBridge {
             val ep = s.epIn ?: run {
                 nativeDeliverVendorUsbEvent(pid, sessionId, "error", "no_in_endpoint"); return
             }
-            if (s.readThread != null) return  // idempotent
-
-            s.readChunkBytes = chunkBytes.coerceAtLeast(64)
-            s.running.set(true)
-
-            s.readThread = Thread {
-                val maxPacket = ep.maxPacketSize
-                val buf = ByteArray(maxOf(s.readChunkBytes, maxPacket))
-                while (s.running.get()) {
-                    val n = try {
-                        s.connection.bulkTransfer(ep, buf, buf.size, 100)
-                    } catch (e: Exception) {
-                        if (s.running.get()) {
-                            nativeDeliverVendorUsbEvent(pid, sessionId, "disconnected", "io_error")
-                        }
-                        break
-                    }
-                    if (n > 0) {
-                        val out = if (n == buf.size) buf else buf.copyOf(n)
-                        nativeDeliverVendorUsbData(pid, sessionId, out, n)
-                    }
-                    // n < 0 is a 100ms timeout — normal, just loop.
-                }
-            }.apply { name = "MobUsbRead-$sessionId"; isDaemon = true }
-            s.readThread?.start()
+            val size = MobUsbSession.readSize(chunkBytes, ep.maxPacketSize)
+            if (!s.session.startReading(pid, size)) {
+                nativeDeliverVendorUsbEvent(pid, sessionId, "error", "no_session")
+            }
         } catch (e: Exception) {
             android.util.Log.w("MobBridge", "vendor_usb_start_reading failed: ${e.message}", e)
             nativeDeliverVendorUsbEvent(pid, -1, "error", "exception")
         }
     }
 
+    // Returns once the reads are back and their data delivered; mob runs the
+    // NIF on a dirty IO scheduler for it.
     @JvmStatic
     fun vendor_usb_stop_reading(sessionId: Int) {
         try {
-            val s = usbSessions[sessionId] ?: return
-            s.running.set(false)
-            s.readThread?.interrupt()
-            s.readThread = null
+            usbSessions[sessionId]?.session?.stopReading()
         } catch (e: Exception) {
             android.util.Log.w("MobBridge", "vendor_usb_stop_reading failed: ${e.message}", e)
         }
     }
 
+    // The session stays listed until `:closed`, so a stop_reading meanwhile
+    // still waits for the reads.
     @JvmStatic
     fun vendor_usb_close(sessionId: Int) {
         try {
-            val s = usbSessions.remove(sessionId) ?: return
-            val pid = s.pid
-            s.running.set(false)
-            try { s.readThread?.interrupt() } catch (_: Exception) {}
-            try { s.connection.releaseInterface(s.iface) } catch (_: Exception) {}
-            try { s.connection.close() } catch (_: Exception) {}
-            nativeDeliverVendorUsbEvent(pid, sessionId, "closed", "ok")
+            usbSessions[sessionId]?.session?.close()
         } catch (e: Exception) {
             android.util.Log.w("MobBridge", "vendor_usb_close failed: ${e.message}", e)
         }
@@ -4134,17 +4146,10 @@ object MobBridge {
                     else
                         @Suppress("DEPRECATION") intent.getParcelableExtra(UsbManager.EXTRA_DEVICE)
                     val ref = dev?.deviceName ?: return
-                    // Tear down any sessions on the now-departed device. Iterate
-                    // a snapshot so close() can mutate the underlying map.
-                    for ((sessionId, s) in usbSessions.toMap()) {
-                        if (s.device.deviceName == ref) {
-                            s.running.set(false)
-                            try { s.readThread?.interrupt() } catch (_: Exception) {}
-                            try { s.connection.releaseInterface(s.iface) } catch (_: Exception) {}
-                            try { s.connection.close() } catch (_: Exception) {}
-                            usbSessions.remove(sessionId)
-                            nativeDeliverVendorUsbEvent(s.pid, sessionId, "disconnected", "detached")
-                        }
+                    // Each session on the departed device drops its queued work
+                    // and ends with :disconnected, on a thread of its own.
+                    for (s in usbSessions.values) {
+                        if (s.device.deviceName == ref) s.session.disconnect("detached")
                     }
                 }
             }
@@ -4176,6 +4181,8 @@ object MobBridge {
         pid: Long, sessionId: Int, bytes: ByteArray, len: Int)
     @JvmStatic external fun nativeDeliverVendorUsbWriteComplete(
         pid: Long, sessionId: Int, bytesWritten: Int)
+    @JvmStatic external fun nativeDeliverVendorUsbControlComplete(
+        pid: Long, sessionId: Int, bytes: ByteArray, len: Int)
     @JvmStatic external fun nativeDeliverVendorUsbEvent(
         pid: Long, sessionId: Int, tag: String, reason: String)
 
@@ -5675,6 +5682,21 @@ private fun MobTextField(node: MobNode, modifier: Modifier) {
         "url"     -> KeyboardType.Uri
         else      -> KeyboardType.Text
     }
+    // The input traits iOS's MobNode extension computes (MobInputEvents.swift),
+    // from the same props. An address is typed literally, so the email and url
+    // keyboards get neither capitals nor autocorrect; `uppercase` opens the
+    // keyboard in caps and turns autocorrect off. Unset leaves Android's default.
+    val uppercase = boolProp(node.props, "uppercase") == true
+    val literalKeyboard = (node.props["keyboard"] as? String).let { it == "email" || it == "url" }
+    val capitalization = when {
+        uppercase -> KeyboardCapitalization.Characters
+        literalKeyboard || node.props["autocapitalize"] == "none" -> KeyboardCapitalization.None
+        else -> KeyboardCapitalization.Unspecified
+    }
+    val autoCorrectEnabled =
+        if (uppercase || literalKeyboard || boolProp(node.props, "autocorrect") == false) false else null
+    val accessibilityLabel = node.props["accessibility_label"] as? String
+
     // `lines: n` (n > 1) makes the field multi-line and n rows tall. Return
     // then inserts a newline, as on iOS, unless the screen asked for a
     // specific return key; on_submit is only meaningful single-line.
@@ -5726,6 +5748,7 @@ private fun MobTextField(node: MobNode, modifier: Modifier) {
     val epoch = LocalRenderEpoch.current
     val slotEpoch = MobBridge.LocalSlotEpoch.current
     val sync = remember(slotEpoch) { MobTextSync() }
+    val editor = remember(slotEpoch) { MobTextEditor() }
     val fieldSaver = remember(isSecure, controlled, incoming) {
         mobTextFieldSaver(isSecure, incoming.takeIf { controlled })
     }
@@ -5773,6 +5796,7 @@ private fun MobTextField(node: MobNode, modifier: Modifier) {
         seenEpoch = epoch
         if (controlled) {
             sync.rendered(incoming, field.text)?.let { adopted ->
+                editor.reset()
                 field = TextFieldValue(adopted, TextRange(adopted.length))
             }
         }
@@ -5865,13 +5889,13 @@ private fun MobTextField(node: MobNode, modifier: Modifier) {
 
     TextField(
         value         = field,
-        onValueChange = onValueChange@{ new ->
-            // Rejected outright, as a web input with maxlength does. Only a
-            // lengthening edit: a value the BEAM set past the limit must
-            // still be deletable.
-            if (maxLength > 0 && new.text.length > maxLength && new.text.length > field.text.length) {
-                return@onValueChange
-            }
+        onValueChange = onValueChange@{ raw ->
+            // `uppercase` and `max_length` (MobTextEditor): an over-long edit
+            // is rejected outright, as a web input with maxlength does.
+            val text = editor.edit(field.text, raw.text, raw.composition != null, uppercase, maxLength)
+                ?: return@onValueChange
+            val new = if (text == raw.text) raw else
+                TextFieldValue(text, TextRange(mobTextCaret(raw.selection.end, raw.text, text)))
             val textChanged = new.text != field.text
             field = if (caretAtEnd) new.copy(selection = TextRange(new.text.length)) else new
             // A caret move or an IME composition update is not an edit.
@@ -5894,6 +5918,10 @@ private fun MobTextField(node: MobNode, modifier: Modifier) {
             )
         },
         modifier      = tfModifier
+            .then(
+                if (accessibilityLabel != null) Modifier.semantics { contentDescription = accessibilityLabel }
+                else Modifier
+            )
             .focusRequester(focusRequester)
             .onFocusChanged { state ->
                 focus.focused = state.isFocused
@@ -5913,7 +5941,12 @@ private fun MobTextField(node: MobNode, modifier: Modifier) {
         maxLines        = if (multiline) lines else 1,
         visualTransformation =
             if (isSecure) PasswordVisualTransformation() else VisualTransformation.None,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
+        keyboardOptions = KeyboardOptions(
+            capitalization = capitalization,
+            autoCorrectEnabled = autoCorrectEnabled,
+            keyboardType = keyboardType,
+            imeAction = imeAction,
+        ),
         keyboardActions = KeyboardActions(onAny = {
             submitHandle?.let { MobBridge.nativeSendSubmit(it) }
             // dismiss for terminal actions; Next intentionally keeps keyboard open
@@ -5922,6 +5955,66 @@ private fun MobTextField(node: MobNode, modifier: Modifier) {
         shape           = shape,
         colors          = fieldColors,
     )
+}
+
+/**
+ * The text a field shows for the user's edit of [old] into [proposed], or null
+ * to reject the edit and keep [old]: `uppercase` and `max_length` decided in
+ * one pass, as iOS decides them (ios/MobTextEditRule.swift in mob).
+ *
+ * The text is uppercased first and [maxLength] measures the result, in UTF-16
+ * units as the web counts, so a character that expands when uppercased
+ * (ß → SS) and crosses the limit is rejected like any other over-long edit.
+ * Only a lengthening edit is rejected: a longer value the screen set can still
+ * be shortened. Values the screen sets never come through here; both props
+ * apply to what the user types.
+ */
+internal fun mobTextEdit(old: String, proposed: String, uppercase: Boolean, maxLength: Int): String? {
+    val text = if (uppercase) proposed.uppercase() else proposed
+    if (maxLength > 0 && text.length > maxLength && text.length > old.length) return null
+    return text
+}
+
+/**
+ * Where the caret goes in [accepted], the text shown for [proposed], given its
+ * offset [caret] in [proposed] (ios/MobTextEditRule.swift's `caret`).
+ * Uppercased, it stays after the same character, even where characters before
+ * or after it expanded (ß → SS); otherwise (an edit put back) it keeps its
+ * distance from the end.
+ */
+internal fun mobTextCaret(caret: Int, proposed: String, accepted: String): Int {
+    val at = caret.coerceIn(0, proposed.length)
+    if (accepted == proposed.uppercase()) return proposed.substring(0, at).uppercase().length
+    return (accepted.length - (proposed.length - at)).coerceAtLeast(0)
+}
+
+/**
+ * Applies [mobTextEdit] to a field's edits around IME composition, as iOS
+ * does. Composing text is not uppercased: rewriting it under the IME
+ * duplicates or drops characters on some keyboards. The commit, which ends the
+ * composition, is judged as one edit of the text before it, so a committed
+ * `ß` that becomes `SS` past `max_length` puts that text back.
+ */
+internal class MobTextEditor {
+    private var composeBase: String? = null
+
+    /** The text to show for the user's edit of [shown] into [proposed], or null to ignore it. */
+    fun edit(shown: String, proposed: String, composing: Boolean, uppercase: Boolean, maxLength: Int): String? {
+        if (composing) {
+            if (composeBase == null) composeBase = shown
+            return mobTextEdit(shown, proposed, uppercase = false, maxLength = maxLength)
+        }
+        val base = composeBase ?: return mobTextEdit(shown, proposed, uppercase, maxLength)
+        composeBase = null
+        // Returned even when it is what the field shows, so a rejected commit
+        // still ends the composition instead of being ignored with it.
+        return mobTextEdit(base, proposed, uppercase, maxLength) ?: base
+    }
+
+    /** Forgets a composition the BEAM's value replaced. */
+    fun reset() {
+        composeBase = null
+    }
 }
 
 /** Whether a text field's TextField has focus, as onFocusChanged last said. */
@@ -6258,11 +6351,14 @@ private fun MobProgress(node: MobNode, modifier: Modifier) {
             progress    = { value },
             modifier    = modifier.fillMaxWidth(),
             color       = if (trackColor != Color.Unspecified) trackColor else Color.Unspecified,
+            // Not in the mob_new template (mob_new#179): Material 3's new default isn't themed by MobTheme.
+            trackColor  = MaterialTheme.colorScheme.surfaceVariant,
         )
     } else {
         LinearProgressIndicator(
             modifier = modifier.fillMaxWidth(),
             color    = if (trackColor != Color.Unspecified) trackColor else Color.Unspecified,
+            trackColor = MaterialTheme.colorScheme.surfaceVariant,
         )
     }
 }
@@ -6296,7 +6392,7 @@ private fun MobImage(node: MobNode, modifier: Modifier) {
     if (boolProp(node.props, "zoomable") == true) {
         val maxZoom = (floatProp(node.props, "max_zoom") ?: 4f).coerceAtLeast(1f)
         val doubleTapZoom = (floatProp(node.props, "double_tap_zoom") ?: 2.5f).coerceIn(1f, maxZoom)
-        MobZoomableImage(model, src, maxZoom, doubleTapZoom, m)
+        MobZoomableImage(model, src, maxZoom, doubleTapZoom, imageColorFilter(node.props), m)
         return
     }
 
@@ -6304,9 +6400,15 @@ private fun MobImage(node: MobNode, modifier: Modifier) {
         model              = model,
         contentDescription = null,
         contentScale       = contentScale,
+        colorFilter        = imageColorFilter(node.props),
         modifier           = m,
     )
 }
+
+// `grayscale` and `tint` on :image, for both the plain and the zoomable one.
+private fun imageColorFilter(props: Map<String, Any?>): ColorFilter? =
+    mobImageColorMatrix(boolProp(props, "grayscale") == true, longColorProp(props, "tint"))
+        ?.let { ColorFilter.colorMatrix(it) }
 
 /**
  * `zoomable: true` on :image. Pinch zooms about the pinch (1x..maxZoom), a
@@ -6333,6 +6435,7 @@ private fun MobZoomableImage(
     src: String?,
     maxZoom: Float,
     doubleTapZoom: Float,
+    colorFilter: ColorFilter?,
     modifier: Modifier,
 ) {
     // Zoom belongs to one picture: a new src starts again at 1x.
@@ -6405,6 +6508,7 @@ private fun MobZoomableImage(
         model              = request,
         contentDescription = null,
         contentScale       = ContentScale.Fit,
+        colorFilter        = colorFilter,
         onSuccess          = {
             picture = it.painter.intrinsicSize
             offset = clamp(offset, scale)
@@ -7826,11 +7930,9 @@ private fun MobVideoPlayer(node: MobNode, modifier: Modifier) {
     val src = node.props["src"] as? String ?: return
     val autoplay = boolProp(node.props, "autoplay") ?: false
     val context = LocalContext.current
-    // ExoPlayer / Media3 video player.
-    // Requires: implementation 'androidx.media3:media3-exoplayer:1.3.0'
-    //           implementation 'androidx.media3:media3-ui:1.3.0'
-    // Stubbed until Media3 dependency is added to build.gradle.
-    // Replace this Box with the full player implementation when the dep is present:
+    // ExoPlayer / Media3 video player. build.gradle declares media3-exoplayer
+    // and media3-ui, but this is still a placeholder: replace the Box with the
+    // player implementation.
     androidx.compose.foundation.layout.Box(
         modifier = modifier
             .background(Color.Black),
