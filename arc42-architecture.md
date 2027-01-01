@@ -2,7 +2,7 @@
 
 How the system is built. **Why** it is built this way is in the [decision records](docs/adr/README.md). Exact rules and numbers are in the tests: [which test answers what](docs/testing.md#where-to-look-things-up).
 
-`mix test` compares this document with the code: database columns, processes, module names, endpoints and links. The arrows and the text are only as good as their last review, on 2026-12-31.
+`mix test` compares this document with the code: database columns, processes, module names, endpoints and links. The arrows and the text are only as good as their last review, on 2027-01-01.
 
 ## 1. Introduction and Goals
 
@@ -394,13 +394,13 @@ Checked with every test run: the rules behind [Security](docs/adr/0006-passwordl
 | Gigalixir changes its database authority | The server can't reach its database | [Runbook](docs/production.md#2-postgres-certificate-and-tls) |
 | Somebody keeps requesting codes for an address | Its owner can't sign in, for up to a day: 10 mails a day per address. Sessions they have go on | Open. The limit protects everyone else: [ADR 9](docs/adr/0009-mail-limits-in-memory.md) |
 | Mob is young | Updates may break the app | Versions are fixed in `mix.lock`. [After an update](docs/testing.md#after-updating-mob): native build and end-to-end test on both platforms |
-| Google Play raises its minimum every year | From 2027-08-31 it refuses updates below `targetSdk` 37; the app has 36 | `mix mob.doctor` warns. On 37, reaching a local API needs the `ACCESS_LOCAL_NETWORK` permission |
+| Google Play raises its minimum every year | It refuses updates below its minimum `targetSdk`: 36 now, 37 from 2027-08-31. The app has 37 | `mix mob.doctor` warns. A raise also turns on new Android rules: since 37, reaching a local API on Android 17 needs the `ACCESS_LOCAL_NETWORK` permission |
 
 **Debt**
 
 - Emails in expired `login_codes` stay until anybody asks for a new code, also after deleting an account.
 - After a refused request for another email address, the link for the first one no longer works.
-- The app opens and migrates a SQLite database at every start, but nothing uses it. It is left over from the project template, like its table `rounds`.
+- The app opens and migrates a SQLite database at every start, but stores nothing in it. It is left over from the project template, like its table `rounds`. Mob still clears its own empty table there when signing in or out, so remove `config :mob, :repo` together with the database.
 - The app's list of certificate authorities (`cacerts.pem`, for Android) is a copy that ages. Refresh it now and then.
 - Metrics can be seen in development only. In production there are just logs.
 - `/api/v1` is the only version, and there is no plan yet for a second.

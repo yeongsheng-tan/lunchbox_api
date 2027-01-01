@@ -11,7 +11,7 @@ How it is built, with diagrams: `arc42-architecture.md`. Why: `docs/adr/`. **Bef
 - **Database**: PostgreSQL
 - **ORM**: Ecto with SQL adapter
 - **Authentication**: Passwordless: emailed link or code, then per-user bearer tokens (dev dashboard and mailbox: HTTP Basic Auth)
-- **Development Environment**: Devbox with Node.js 26, and Zig, Java 17 and `adb` for the mobile app
+- **Development Environment**: Devbox with Node.js 26, and Zig, Java 21 and `adb` for the mobile app
 - **Deployment**: Gigalixir (cloud platform)
 
 ## Project Structure
@@ -19,6 +19,7 @@ How it is built, with diagrams: `arc42-architecture.md`. Why: `docs/adr/`. **Bef
 ### Core Application (`lib/lunchbox_api/`)
 - `application.ex` - OTP application supervisor
 - `repo.ex` - Ecto repository configuration
+- `mailer.ex` - Sends mail (Swoosh)
 - `release.ex` - Release management utilities
 
 ### Business Logic (`lib/lunchbox_api/lunchbox/`)
@@ -27,6 +28,7 @@ How it is built, with diagrams: `arc42-architecture.md`. Why: `docs/adr/`. **Bef
 
 ### Accounts (`lib/lunchbox_api/accounts/`)
 - `accounts.ex` - Email a sign-in code, exchange it for a token, check/delete tokens
+- `user.ex`, `user_token.ex` - Users by email, and the hashes of their tokens
 - `login_code.ex` - Pending sign-ins: email, hash of the phone's secret, hash of the code, guesses
 - `code_email.ex` - The email with the sign-in link and code, sent by `LunchboxApi.Mailer` (Swoosh)
 - `login_limiter.ex` - Per 5 minutes: 3 codes per email, 100 mails in total; per day: 10 mails per email, 150 to addresses without an account
@@ -34,9 +36,10 @@ How it is built, with diagrams: `arc42-architecture.md`. Why: `docs/adr/`. **Bef
 ### Web Layer (`lib/lunchbox_api_web/`)
 - `router.ex` - Route definitions with authentication pipelines
 - `endpoint.ex` - Phoenix endpoint configuration
-- `controllers/` - HTTP request handlers
-- `views/` - JSON response formatting
-- `templates/` - HTML templates (minimal usage)
+- `user_auth.ex` - Turns a bearer token into a user, or answers 401
+- `controllers/` - HTTP request handlers; `food_json.ex` formats foods as JSON
+- `views/` - Errors as JSON, and the HTML layout
+- `live/`, `templates/` - Welcome page and its layout
 
 ## Domain Model
 
@@ -134,9 +137,12 @@ mix ecto.reset    # Drop and recreate
 - `config/config.exs` - Base configuration
 - `config/dev.exs` - Development (PostgreSQL)
 - `config/test.exs` - Testing (PostgreSQL with sandbox)
-- `config/prod.exs` - Production (PostgreSQL)
+- `config/prod.exs` - Production: HTTPS only, log level
+- `config/runtime.exs` - Production: database, mail and hosts, from environment variables
 
 ### Production Settings (`config/runtime.exs`)
+All of them: `docs/production.md`.
+- `DATABASE_URL`, `SECRET_KEY_BASE` - Needed, but not checked at the start
 - `DATABASE_SSL_HOST` - Required; the `*.db.gigalixir.net` name (`gigalixir pg`) the database certificate must carry. It is checked against `priv/cert/gigalixir_ca.pem`
 - `PUBLIC_HOST` - Optional; the host emailed sign-in links point to
 - `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM` - Required; port 587 with STARTTLS
@@ -204,7 +210,7 @@ end
 ### Security
 - Per-user bearer token on all API endpoints except the two that sign in; HTTPS only in production
 - Environment variable configuration
-- No sensitive data in version control
+- No production secrets in version control; the ones in `config/` are for development and tests
 
 ## Development Tools
 
