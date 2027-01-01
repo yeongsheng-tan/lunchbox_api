@@ -100,3 +100,6 @@ Thumbs.db
 *.temp
 # CocoIndex Code (ccc)
 /.cocoindex_code/
+
+# graphify knowledge graph
+/graphify-out/
