@@ -41,6 +41,12 @@ defmodule Lunchquest.BuildSettingsTest do
     assert String.to_integer(target) >= 37
   end
 
+  test "only debug builds may reach the local network, where Android 17 blocks the local API" do
+    permission = "android.permission.ACCESS_LOCAL_NETWORK"
+    assert File.read!("android/app/src/debug/AndroidManifest.xml") =~ permission
+    refute @manifest =~ permission
+  end
+
   test "the server's sign-in page opens links this app is registered for" do
     page = File.read!("../../lib/lunchbox_api_web/controllers/sign_in_controller.ex")
     [_, scheme] = Regex.run(~r{"(\w+)://sign-in#"}, page)

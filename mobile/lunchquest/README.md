@@ -42,13 +42,18 @@ export PATH=/usr/bin:$PATH
    $ANDROID_HOME/emulator/emulator -list-avds
    $ANDROID_HOME/emulator/emulator -avd Pixel_9_Pro_API_35 &
    ```
+   An Android 17 emulator that never finishes booting: older `avdmanager`s write `target=android-0` to `~/.android/avd/<name>.ini`, which turns hardware acceleration off. Change it to `target=android-37`.
 3. Build and start the app, in `mobile/lunchquest`:
    ```bash
    mix deps.get && mix mob.install && mix mob.doctor   # first time
    mix mob.deploy --native --all-devices               # first time, and after changing plugins, native code or the Mob version
    mix mob.deploy --all-devices                        # after Elixir changes
    ```
-4. Enter any email in the app. No mail is sent in dev: type the code from <http://localhost:4000/dev/mailbox> (`BASIC_AUTH_USERNAME` / `BASIC_AUTH_PASSWORD`).
+4. Android 17 or later only: let the app reach the local API, or every request times out. Once per device; uninstalling the app undoes it.
+   ```bash
+   adb shell pm grant com.lunchquest.app android.permission.ACCESS_LOCAL_NETWORK   # several devices: adb -s <id> shell …
+   ```
+5. Enter any email in the app. No mail is sent in dev: type the code from <http://localhost:4000/dev/mailbox> (`BASIC_AUTH_USERNAME` / `BASIC_AUTH_PASSWORD`).
 
 `mix test` runs the app's tests without a device. End-to-end test and linting: see [Testing and linting](../../docs/testing.md).
 
@@ -97,7 +102,9 @@ Publishing steps: `deps/mob/guides/publishing.md`.
 |---|---|
 | `LUNCHBOX_API_URL` | iOS `http://127.0.0.1:4000`, Android `http://10.0.2.2:4000` |
 
-A physical phone needs `LUNCHBOX_API_URL=http://<Mac LAN IP>:4000`.
+A physical phone needs `LUNCHBOX_API_URL=http://<Mac LAN IP>:4000`, and on Android 17 or later the permission from step 4 above.
+
+Only debug builds declare `ACCESS_LOCAL_NETWORK` (`android/app/src/debug/AndroidManifest.xml`). Production is a public address and doesn't need it.
 
 This value ships inside the app: never put a secret in `config/runtime.exs`.
 
