@@ -37,8 +37,8 @@ defmodule Lunchquest.BuildSettingsTest do
 
   test "Google Play accepts the Android version the app targets" do
     [_, target] = Regex.run(~r/^\s*targetSdk (\d+)/m, File.read!("android/app/build.gradle"))
-    # Play's minimum since 2026-08-31. From 2027-08-31 it is 37.
-    assert String.to_integer(target) >= 36
+    # Play's minimum from 2027-08-31.
+    assert String.to_integer(target) >= 37
   end
 
   test "the server's sign-in page opens links this app is registered for" do

@@ -18,7 +18,7 @@ The `lunchquest://` scheme is set in `mob.exs`. After changing it, build with `-
 
 ## Run
 
-`devbox shell`, in the repo root, brings Elixir 1.20.5, Zig 0.17.0, Java 17 and `adb`. Install yourself: Xcode 26+, and the Android SDK with platform 37.1, NDK 27.2.12479018 and the emulator. `mix mob.doctor` checks.
+`devbox shell`, in the repo root, brings Elixir 1.20.5, Zig 0.17.0, Java 21 and `adb`. Install yourself: Xcode 26+, and the Android SDK with platform 37.1, NDK 27.2.12479018 and the emulator. `mix mob.doctor` checks.
 
 In that shell, before building for iOS, or it picks up Nix's `xcrun`:
 

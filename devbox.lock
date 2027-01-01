@@ -396,41 +396,31 @@
         }
       }
     },
-    "temurin-bin-17@17.0.20": {
-      "last_modified": "2026-11-19T13:46:25Z",
-      "resolved": "github:NixOS/nixpkgs/19cfded70b91ca0981373973c5b1efffdd4d6647#temurin-bin-17",
+    "temurin-bin-21@21.0.13.1": {
+      "last_modified": "2026-12-30T06:52:16Z",
+      "resolved": "github:NixOS/nixpkgs/c844c734907996d0ba3628f9b4815934b41e6248#temurin-bin-21",
       "source": "devbox-search",
-      "version": "17.0.20",
+      "version": "21.0.13.1",
       "systems": {
         "aarch64-darwin": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/ans0cyr832ccrvik2dzlwm3wsb0280m4-temurin-bin-17.0.20",
+              "path": "/nix/store/dn8hp152s4nxwsaj1dz97ql2c27aw0wm-temurin-bin-21.0.13.1",
               "default": true
             }
           ],
-          "store_path": "/nix/store/ans0cyr832ccrvik2dzlwm3wsb0280m4-temurin-bin-17.0.20"
-        },
-        "aarch64-linux": {
-          "outputs": [
-            {
-              "name": "out",
-              "path": "/nix/store/1j87pqcn4nm019hx7d5sxlydhrhm4lc3-temurin-bin-17.0.20",
-              "default": true
-            }
-          ],
-          "store_path": "/nix/store/1j87pqcn4nm019hx7d5sxlydhrhm4lc3-temurin-bin-17.0.20"
+          "store_path": "/nix/store/dn8hp152s4nxwsaj1dz97ql2c27aw0wm-temurin-bin-21.0.13.1"
         },
         "x86_64-linux": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/x1mhgmqlgljnmsjv2xm4k21kqkq51z94-temurin-bin-17.0.20",
+              "path": "/nix/store/yis0rmx2879wm3lawvc9z9kc687dh38l-temurin-bin-21.0.13.1",
               "default": true
             }
           ],
-          "store_path": "/nix/store/x1mhgmqlgljnmsjv2xm4k21kqkq51z94-temurin-bin-17.0.20"
+          "store_path": "/nix/store/yis0rmx2879wm3lawvc9z9kc687dh38l-temurin-bin-21.0.13.1"
         }
       }
     },
