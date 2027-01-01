@@ -44,3 +44,6 @@ xcuserdata/
 # mix test: coverage reports, temporary files
 /cover/
 /tmp/
+
+# The app's database, when a mix task opens it on a computer.
+/priv/repo/app.db*

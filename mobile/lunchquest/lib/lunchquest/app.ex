@@ -27,16 +27,13 @@ defmodule Lunchquest.App do
     # Android exposes no CA store to the BEAM, so an https API needs a bundled one.
     Mob.Certs.load_cacerts!(priv_path("cacerts.pem"))
 
-    {:ok, _} = Application.ensure_all_started(:ecto_sqlite3)
-    {:ok, _} = Lunchquest.Repo.start_link()
-
-    Ecto.Migrator.with_repo(Lunchquest.Repo, fn repo ->
-      Ecto.Migrator.run(repo, priv_path("repo/migrations"), :up, all: true)
-    end)
-
     Mob.Screen.start_root(
       if Lunchquest.Session.get(), do: Lunchquest.HomeScreen, else: Lunchquest.SignInScreen
     )
+
+    # After the first screen, which doesn't need it: opening a damaged one takes seconds to fail.
+    {:ok, _} = Application.ensure_all_started(:ecto_sqlite3)
+    Lunchquest.Repo.start(priv_path("repo/migrations"))
 
     # Development distribution for `mix mob.connect`. No `:cookie`: the node
     # uses the private per-app cookie that `mix mob.deploy` hands to the app.

@@ -5,7 +5,7 @@
 # With several devices running, pass the id from `mix mob.devices`.
 #
 # The steps in run/2 tell what a user can rely on. Reads the emails from the API's dev mailbox,
-# restarts the app twice and deletes its account again. Exits with 1 on failure.
+# restarts the app three times and deletes its account again. Exits with 1 on failure.
 
 defmodule E2E do
   alias Lunchquest.{HomeScreen, SignInScreen}
@@ -28,6 +28,23 @@ defmodule E2E do
 
     # An aborted run may have left the app waiting for a code.
     tap(:start_over)
+
+    # Until the database is repaired below, everything has to work without it.
+    step("a damaged database doesn't keep the app from opening", fn ->
+      damaged = String.duplicate("damaged", 1000)
+      remove_database()
+      :ok = :rpc.call(node, File, :write, [database(), damaged])
+      reopen(platform, device)
+
+      # iOS can be reached before the app has tried the database, which takes seconds to fail.
+      gave_up? = fn ->
+        apps = :rpc.call(node, Application, :started_applications, [])
+        List.keymember?(apps, :ecto_sqlite3, 0) and repo() == nil
+      end
+
+      until(fn -> screen() == SignInScreen end) and until(gave_up?, 75) and
+        :rpc.call(node, File, :read, [database()]) == {:ok, damaged}
+    end)
 
     step("a refused email isn't claimed as sent, also not by a reopened app", fn ->
       type(:email, "nope")
@@ -69,12 +86,20 @@ defmodule E2E do
 
     step("reopening the app keeps the user signed in, with their foods and XP", fn ->
       xp = assigns().progress.xp
+      remove_database()
       reopen(platform, device)
 
       until(fn ->
         screen() == HomeScreen and assigns().progress.xp == xp and
           match?([%{"name" => "牛肉 ramen", "status" => "eaten"}], assigns().foods)
       end)
+    end)
+
+    step("the database is created again, with all its tables and nothing in them", fn ->
+      until(fn -> query("SELECT count(*) FROM schema_migrations") == [[2]] end) and
+        query("SELECT count(*) FROM rounds") == [[0]] and
+        query("SELECT count(*) FROM mob_screen_states") == [[0]] and
+        query("PRAGMA integrity_check") == [["ok"]]
     end)
 
     step("signing out leads to the sign-in screen", fn ->
@@ -111,6 +136,11 @@ defmodule E2E do
       tap({:confirm_delete, true})
       tap(:delete_account)
       until(fn -> screen() == SignInScreen and assigns().notice =~ "deleted" end)
+    end)
+
+    step("the app still stores nothing in the database", fn ->
+      query("SELECT count(*) FROM rounds") == [[0]] and
+        query("SELECT count(*) FROM mob_screen_states") == [[0]]
     end)
 
     step("no tap went unhandled", fn -> Mob.Test.dropped_events(node) == %{} end)
@@ -167,6 +197,20 @@ defmodule E2E do
     {booted, 0} = System.cmd("xcrun", ["simctl", "list", "devices", "booted"])
     [id | _] = Regex.run(~r/#{device}[0-9A-F-]*(?=\) \(Booted)/i, booted)
     id
+  end
+
+  defp database, do: Path.join(:rpc.call(Process.get(:node), Mob, :data_dir, []), "app.db")
+  defp repo, do: :rpc.call(Process.get(:node), Process, :whereis, [Lunchquest.Repo])
+
+  # Nothing is lost: the app stores nothing in it.
+  defp remove_database do
+    for suffix <- ["", "-wal", "-shm"],
+        do: :rpc.call(Process.get(:node), File, :rm, [database() <> suffix])
+  end
+
+  defp query(sql) do
+    args = [sql, [], [log: false]]
+    with {:ok, result} <- :rpc.call(Process.get(:node), Lunchquest.Repo, :query, args), do: result.rows
   end
 
   # Through the operating system, like a tap in the browser.

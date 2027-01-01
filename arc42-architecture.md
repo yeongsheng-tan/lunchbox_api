@@ -400,7 +400,7 @@ Checked with every test run: the rules behind [Security](docs/adr/0006-passwordl
 
 - Emails in expired `login_codes` stay until anybody asks for a new code, also after deleting an account.
 - After a refused request for another email address, the link for the first one no longer works.
-- The app opens and migrates a SQLite database at every start, but stores nothing in it. It is left over from the project template, like its table `rounds`. Mob still clears its own empty table there when signing in or out, so remove `config :mob, :repo` together with the database.
+- The app opens and migrates a SQLite database at every start, but stores nothing in it. It is left over from the project template, like its table `rounds`. Nothing depends on it: when it is damaged, the app logs that and goes on without it. Before storing anything in it, decide how to repair it.
 - The app's list of certificate authorities (`cacerts.pem`, for Android) is a copy that ages. Refresh it now and then.
 - Metrics can be seen in development only. In production there are just logs.
 - `/api/v1` is the only version, and there is no plan yet for a second.

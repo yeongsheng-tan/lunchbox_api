@@ -25,6 +25,7 @@ The tests are the reference: unlike these docs, they fail when they are wrong.
 | What does the app say when something goes wrong? | [`api_test.exs`](../mobile/lunchquest/test/lunchquest/api_test.exs) |
 | How do XP, quests, streaks and badges work? | [`progress_test.exs`](../mobile/lunchquest/test/lunchquest/progress_test.exs) |
 | Do the architecture document and decisions match the code? | [`architecture_docs_test.exs`](../test/lunchbox_api/architecture_docs_test.exs) |
+| What happens when the app's own SQLite database is damaged? | [`repo_test.exs`](../mobile/lunchquest/test/lunchquest/repo_test.exs) |
 | What works on a real device? | [`account_flow.exs`](../mobile/lunchquest/e2e/account_flow.exs) |
 
 `api_contract_test.exs` also checks the docs: endpoints and linked files must exist, and the runbook must list every production setting.
