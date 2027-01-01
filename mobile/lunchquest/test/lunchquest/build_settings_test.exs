@@ -35,6 +35,22 @@ defmodule Lunchquest.BuildSettingsTest do
     assert [_only] = Enum.uniq_by(versions, fn {_file, version} -> version end)
   end
 
+  test "the README names the tool versions the build uses" do
+    devbox = File.read!("../../devbox.jsonc")
+    gradle = File.read!("android/app/build.gradle")
+    [_, elixir] = Regex.run(~r/elixir_\d+_\d+": "([\d.]+)"/, devbox)
+    [_, zig] = Regex.run(~r/"zig": "([\d.]+)"/, devbox)
+    [_, java] = Regex.run(~r/"temurin-bin-(\d+)"/, devbox)
+    [_, sdk] = Regex.run(~r/compileSdk = (\d+)/, gradle)
+    [_, minor] = Regex.run(~r/compileSdkMinor = (\d+)/, gradle)
+    [_, ndk] = Regex.run(~r/ndkVersion = '([\d.]+)'/, gradle)
+    readme = File.read!("README.md")
+
+    assert readme =~ "brings Elixir #{elixir}, Zig #{zig}, Java #{java} and"
+    assert readme =~ "platform #{sdk}.#{minor}, NDK #{ndk} and"
+    assert gradle =~ "targetCompatibility JavaVersion.VERSION_#{java}"
+  end
+
   test "Google Play accepts the Android version the app targets" do
     [_, target] = Regex.run(~r/^\s*targetSdk (\d+)/m, File.read!("android/app/build.gradle"))
     # Play's minimum from 2027-08-31.

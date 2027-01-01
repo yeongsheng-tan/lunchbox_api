@@ -5,6 +5,8 @@ LunchboxAPI is a Phoenix-based REST API application for managing food items. It 
 
 How it is built, with diagrams: `arc42-architecture.md`. Why: `docs/adr/`. **Before changing something a decision covers, read it; when a decision changes, add a new ADR.**
 
+The iOS and Android app, Lunchquest, is its own Mix project in `mobile/lunchquest` and uses only the public API. Read its `AGENTS.md` and `README.md` before working there.
+
 ## Key Technologies
 - **Framework**: Phoenix 1.8 (Elixir web framework)
 - **Language**: Elixir 1.20.5

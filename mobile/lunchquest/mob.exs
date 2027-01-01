@@ -39,8 +39,7 @@ config :mob_dev,
   # Several windows of the app on iPad (Split View, Stage Manager, the app
   # switcher), each with its own navigation, in one BEAM. Stamped into the
   # built app's Info.plist as UIApplicationSupportsMultipleScenes. iOS only;
-  # Android ignores it. The per-window navigation needs a mob release with
-  # Mob.Scene (not released yet, mob#184): keep false until then.
+  # Android ignores it. Off: no test covers several windows.
   multi_window: false
 
 # Activated capability plugins (the packages added in mix.exs). Each contributes

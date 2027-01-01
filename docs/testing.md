@@ -142,7 +142,7 @@ bash test_server.sh                    # terminal 2, from the repo root. Needs `
 
 ## 7. Mobile end-to-end test
 
-`e2e/account_flow.exs` drives the real app on a device against the local API: signing in by link and by code, foods, reopening the app, signing out and deleting the account. Its steps read as a list of what users can rely on.
+`e2e/account_flow.exs` drives the real app on a device against the local API: signing in by link and by code, foods, reopening the app, signing out and deleting the account. It also damages and deletes the app's own SQLite file, to see that the app goes on. Its steps read as a list of what users can rely on.
 
 On a simulator, it answers iOS's "Open in Lunchquest?" in advance. It reads the codes from the dev mailbox and removes its account again, unless it fails halfway.
 

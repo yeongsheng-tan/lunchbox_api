@@ -39,6 +39,18 @@ defmodule LunchboxApi.ArchitectureDocsTest do
     assert Enum.sort(drawn) == Enum.sort(running)
   end
 
+  test "the app diagram shows every module of the app" do
+    [_, diagram] = Regex.run(~r/### 5.4.*?subgraph app[^\n]*\n(.*?)\n    end/s, @architecture)
+    drawn = for [_, name] <- Regex.scan(~r/\w+\[(\w+)/, diagram), do: name
+
+    real =
+      for file <- Path.wildcard("mobile/lunchquest/lib/**/*.ex"),
+          [_, name] <- Regex.scan(~r/^defmodule Lunchquest\.(\S+) do/m, File.read!(file)),
+          do: name
+
+    assert Enum.sort(drawn) == Enum.sort(real)
+  end
+
   test "modules named in the architecture document exist" do
     names = Regex.scan(~r/`(LunchboxApi(?:Web)?(?:\.[A-Z]\w+)+)`/, @architecture)
     assert length(names) > 5

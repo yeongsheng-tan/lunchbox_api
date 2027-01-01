@@ -2,7 +2,7 @@
 
 How the system is built. **Why** it is built this way is in the [decision records](docs/adr/README.md). Exact rules and numbers are in the tests: [which test answers what](docs/testing.md#where-to-look-things-up).
 
-`mix test` compares this document with the code: database columns, processes, module names, endpoints and links. The arrows and the text are only as good as their last review, on 2027-01-01.
+`mix test` compares this document with the code: database columns, processes, the app's modules, module names, endpoints and links. The arrows and the text are only as good as their last review, on 2027-01-01.
 
 ## 1. Introduction and Goals
 
@@ -196,21 +196,25 @@ flowchart TB
         progress[Progress<br/>game rules]
         client[Api<br/>HTTP client]
         session[Session]
+        repo[Repo]
     end
     keychain[(Keychain or<br/>Android Keystore)]
     state[(Mob.State<br/>plain file)]
+    sqlite[(SQLite<br/>holds no data yet)]
     notify[Notifications]
     server[LunchboxAPI]
 
     start -->|signed in?| session
     start --> signin
     start --> home
+    start -->|after the first screen| repo
+    repo --> sqlite
     signin --> client
     signin --> session
     home --> client
     home --> progress
     home --> session
-    home -->|XP, streak, badges| state
+    home -->|XP, streak, badges,<br/>reminder on or off| state
     home -->|noon reminder| notify
     client -->|reads the token| session
     session -->|token, phone's secret| keychain

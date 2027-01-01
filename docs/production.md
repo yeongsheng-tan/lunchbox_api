@@ -207,4 +207,8 @@ Before passwords were removed.
 
 From the app on the iOS simulator: the email arrives, its link is unchanged and its code signs in. Foods can be added, eaten and removed, the app stays signed in after a restart, and signing out everywhere makes production refuse the old token.
 
-Not tested: tapping the emailed link, the Android app against production, physical phones, App Store or Play Store builds.
+### The app against production, 2027-01-01
+
+Development builds on the iOS 27.3 simulator and the Android 17 emulator. On both: a bad email address is refused, a typed code signs in, a food can be added, eaten and removed, the app stays signed in after a restart, and signing out works. Android needed no `ACCESS_LOCAL_NETWORK`.
+
+Not tested: tapping the emailed link, physical phones, App Store or Play Store builds.

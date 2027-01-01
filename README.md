@@ -1,6 +1,21 @@
-# Phoenix API App LunchboxAPI backed by CockroachDB
+# LunchboxAPI: a Phoenix REST API on PostgreSQL
 
 How it is built, with diagrams: [architecture](arc42-architecture.md). Why: [decisions](docs/adr/README.md). What is true today: [the tests](docs/testing.md#where-to-look-things-up).
+
+The iOS and Android app, Lunchquest, is in [`mobile/lunchquest`](mobile/lunchquest/README.md).
+
+##### Running it locally, on PostgreSQL
+With [devbox](https://www.jetify.com/devbox):
+```
+devbox services up -b                     # PostgreSQL, in the background
+devbox run test
+devbox run -- mix ecto.setup              # first time only
+devbox run dev                            # http://localhost:4000
+devbox services stop
+```
+To call the API by hand, use the [HTTPie examples](#running-and-interacting-with-local-instance-of-lunchbox_api-phoenix-app-with-local-clustered-cockroachdb) below: they work on PostgreSQL too.
+
+---
 
 > **⚠️ Kept for history:** everything runs on PostgreSQL now. The CockroachDB steps below haven't been tried since accounts were added.
 
@@ -106,9 +121,9 @@ How it is built, with diagrams: [architecture](arc42-architecture.md). Why: [dec
 
 ---  
 ##### Setup and configure Gigalixir account-app and deploy elixir releases OTP release to Gigalixir and run lunchbox_api against PostgreSQL.
-  * Generate prod OTP release for release into Gigalixir (**N/B: currently gigalixir only has PostgreSQL; However, the code will work as-is**)
+  * Gigalixir builds the OTP release itself when you push. To check first that it builds:
   ```
-  MIX_ENV=prod mix release --env=prod
+  MIX_ENV=prod mix release
   ```
   * Create gigalixir app `APP_NAME=$(gigalixir create)`
   * Verify app created in gigalixir `gigalixir apps` and expect something similar as:
@@ -184,7 +199,7 @@ How it is built, with diagrams: [architecture](arc42-architecture.md). Why: [dec
     content-type: application/json; charset=utf-8
     content-length: 74
     cache-control: max-age=0, private, must-revalidate
-    location: /api/v1/foods/3
+    location: /api/v1/foods/1
     x-request-id: 8f39541ccb761c422d1c19ee51f492f1
     via: 1.1 google
     alt-svc: clear
